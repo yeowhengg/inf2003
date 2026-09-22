@@ -32,6 +32,12 @@ You should now see (.venv) at the side of your terminal prompt like this:
 (.venv) yeowheng@yh:~/Desktop/sit/2003/backend$ 
 
 Next, navigate into the backend by typing cd backend and read the rest of the instructions to understand how the structure works.
+
+before we continue, when you are inside your backend folder, do the command:
+python -m pip install -r 'requirements.txt'
+
+what it does is that it installs all the libraries that our project use and its located in requirements.txt
+
 2. Architecture Explanation
 schemas/ Folder
 
