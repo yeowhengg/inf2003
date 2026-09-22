@@ -1,0 +1,7 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "127.0.0.1:7777:7777"
+    restart: unless-stopped

@@ -95,3 +95,42 @@ Summary of the flow:
     models/ structures our database field names and table names (SQL mapping).
 
     main.py ties it all together and runs the application.
+
+## Docker
+
+### Prerequisites
+
+Install Docker for your platform and make sure it is running before starting the backend.
+
+| Platform | Required setup | Terminal to use |
+| --- | --- | --- |
+| macOS | Install [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/), choosing the installer for Apple silicon or Intel. Open Docker Desktop and wait for the engine to start. | Terminal |
+| Windows | Install [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/) with the WSL 2 backend. Start Docker Desktop and use Linux containers for this project. | PowerShell or Command Prompt |
+| WSL 2 | Install Docker Desktop on Windows. In **Settings > Resources > WSL Integration**, enable your Linux distribution and apply the changes. See the [WSL setup guide](https://docs.docker.com/desktop/features/wsl/). | Your WSL terminal, such as Ubuntu |
+| Linux | Follow the [Docker Engine installation guide](https://docs.docker.com/engine/install/) for your distribution, including the Docker Compose plugin. Make sure the Docker service is running. | Your Linux terminal |
+
+Verify that Docker and Compose are available:
+
+```bash
+docker version
+docker compose version
+```
+
+### Docker Commands
+Run this from project root where compose.yaml is located:
+docker compose up -d --build | Starts backend
+
+run "docker compose up -d --build" to apply code changes too
+
+docker compose ps | container status
+docker compose logs -f backend | backend logs
+docker compose down | stop backend
+
+
+Backend URLs:
+App: http://localhost:7777/
+Docs: http://localhost:7777/docs
+
+
+
+
