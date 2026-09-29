@@ -27,3 +27,8 @@ sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE disease_wiki TO \"200
 # 3. Grant schema permissions so the user can create and modify tables
 sudo -u postgres psql -d disease_wiki -c "GRANT ALL ON SCHEMA public TO \"2003\";"
 
+# 4. Import datasets given by Saran
+psql -U 2003 -h localhost -d disease_wiki -f disease_wiki.sql
+NOTE: -f disease_wiki.sql should be the full file path! If disease_wiki.sql is in C:/Users/yeowheng/Desktop, 
+-f should be C:/Users/yeowheng/Desktop/disease_wiki.sql
+
