@@ -1,126 +1,49 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Disease Wiki</title>
-    <style>
-        body { font-family: system-ui, -apple-system, sans-serif; line-height: 1.6; max-width: 900px; margin: 0 auto; padding: 20px; background: #f4f7f6; color: #333; }
-        header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2c3e50; padding-bottom: 10px; margin-bottom: 20px; }
-        input[type="text"] { padding: 8px; width: 250px; border: 1px solid #ccc; border-radius: 4px; }
-        button { padding: 8px 15px; background: #2c3e50; color: white; border: none; border-radius: 4px; cursor: pointer; }
-        button:hover { background: #1a252f; }
-        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
-        .deadly-badge { background: #e74c3c; color: white; padding: 3px 8px; border-radius: 12px; font-size: 0.8em; font-weight: bold; }
-        .hidden { display: none; }
-        .search-result { cursor: pointer; padding: 10px; border-bottom: 1px solid #eee; }
-        .search-result:hover { background: #f9f9f9; }
-        h1, h2, h3 { color: #2c3e50; }
-        .tag { display: inline-block; background: #ecf0f1; padding: 4px 10px; border-radius: 15px; font-size: 0.9em; margin: 2px; }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Browse a simple reference guide to diseases, symptoms, prevention and WHO indicators.">
+  <title>Disease Wiki</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
 </head>
 <body>
-
-    <header>
-        <h1>🦠 Disease Wiki</h1>
-        <div>
-            <input type="text" id="searchInput" placeholder="Search diseases (e.g., malaria)...">
-            <button onclick="searchDiseases()">Search</button>
-        </div>
-    </header>
-
-    <!-- Top Deadly Disease Section -->
-    <div id="topDeadlySection" class="card">
-        <h2>Top Deadly Disease <span class="deadly-badge">Highest Mortality</span></h2>
-        <div id="topDeadlyContent">Loading...</div>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#/" aria-label="Disease Wiki homepage">Disease Wiki<span class="brand-dot">.</span></a>
+      <nav aria-label="Main navigation" class="main-nav">
+        <a id="nav-home" href="#/">Home</a>
+        <a id="nav-browse" href="#/browse">All diseases</a>
+      </nav>
+      <form id="header-search" class="header-search" role="search">
+        <label for="header-search-input" class="sr-only">Search diseases</label>
+        <input id="header-search-input" type="search" name="q" maxlength="100" placeholder="Search diseases..." autocomplete="off">
+        <button type="submit">Search</button>
+      </form>
     </div>
+  </header>
 
-    <!-- Search Results Section -->
-    <div id="searchResultsSection" class="card hidden">
-        <h2>Search Results</h2>
-        <div id="searchResultsList"></div>
-    </div>
+  <main id="main" class="shell" tabindex="-1" aria-live="polite">
+    <div class="loading">Loading Disease Wiki...</div>
+  </main>
 
-    <!-- Disease Details Section -->
-    <div id="diseaseDetailSection" class="card hidden">
-        <button onclick="closeDetails()" style="float: right;">Close</button>
-        <h2 id="detailName">Disease Name</h2>
-        <p><strong>DOID:</strong> <span id="detailDoid"></span></p>
-        
-        <h3>Definition</h3>
-        <p id="detailDefinition">N/A</p>
-        
-        <h3>Diagnosis</h3>
-        <p id="detailDiagnosis">N/A</p>
+  <footer class="shell site-footer">
+    <span>Disease Wiki · INF2003 Group 73</span>
+    <span>Information for reference only; not medical advice.</span>
+  </footer>
 
-        <h3>Treatment</h3>
-        <p id="detailTreatment">N/A</p>
-
-        <h3>Prevention</h3>
-        <p id="detailPrevention">N/A</p>
-    </div>
-
-    <script>
-        const API_URL = "http://127.0.0.1:7777";
-
-        // 1. Load Top Deadly Disease on Page Load
-        async function loadTopDeadly() {
-            try {
-                const res = await fetch(`${API_URL}/api/diseases/top-deadly`);
-                const data = await res.json();
-                document.getElementById('topDeadlyContent').innerHTML = `
-                    <h3>${data.name}</h3>
-                    <p>${data.definition || 'No definition available.'}</p>
-                    <button onclick="viewDisease(${data.disease_id})">Read More</button>
-                `;
-            } catch (error) {
-                document.getElementById('topDeadlyContent').innerText = "Failed to load.";
-            }
-        }
-
-        // 2. Search Functionality
-        async function searchDiseases() {
-            const query = document.getElementById('searchInput').value;
-            if (!query) return;
-
-            const res = await fetch(`${API_URL}/api/diseases/search?q=${query}`);
-            const results = await res.json();
-            
-            const list = document.getElementById('searchResultsList');
-            list.innerHTML = "";
-            results.forEach(d => {
-                const div = document.createElement('div');
-                div.className = 'search-result';
-                div.innerText = d.name;
-                div.onclick = () => viewDisease(d.disease_id);
-                list.appendChild(div);
-            });
-
-            document.getElementById('searchResultsSection').classList.remove('hidden');
-            document.getElementById('diseaseDetailSection').classList.add('hidden');
-        }
-
-        // 3. Fetch and Show Full Details
-        async function viewDisease(id) {
-            const res = await fetch(`${API_URL}/api/diseases/${id}`);
-            const data = await res.json();
-
-            document.getElementById('detailName').innerText = data.name;
-            document.getElementById('detailDoid').innerText = data.doid;
-            document.getElementById('detailDefinition').innerText = data.information?.definition || 'N/A';
-            document.getElementById('detailDiagnosis').innerText = data.information?.diagnosis || 'N/A';
-            document.getElementById('detailTreatment').innerText = data.information?.treatment || 'N/A';
-            document.getElementById('detailPrevention').innerText = data.information?.prevention || 'N/A';
-
-            document.getElementById('diseaseDetailSection').classList.remove('hidden');
-        }
-
-        function closeDetails() {
-            document.getElementById('diseaseDetailSection').classList.add('hidden');
-        }
-
-        // Initialize
-        loadTopDeadly();
-    </script>
+  <!-- The same template is reused by the Home and All Diseases pages. -->
+  <template id="disease-row-template">
+    <article class="disease-row">
+      <div class="row-number" aria-hidden="true"></div>
+      <div class="row-main">
+        <a class="row-title" href="#/"></a>
+        <div class="row-desc"></div>
+        <div class="row-meta"></div>
+      </div>
+      <a class="row-arrow" href="#/" aria-label="View disease">→</a>
+    </article>
+  </template>
 </body>
 </html>
