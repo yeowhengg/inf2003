@@ -1,6 +1,9 @@
 from pydantic import BaseModel
 from typing import Optional, Union
 
+
+#TODO: Add a new schema for the all tables in db. This will be used to validate incoming data and format outgoing data.
+
 # 1. Base model matches the actual columns in the 'diseases' table
 class DiseaseBase(BaseModel):
     doid: str
@@ -15,7 +18,7 @@ class UpdateDisease(BaseModel):
     disease_id: int
     # We make these Optional so the user can update just one field if they want
     doid: Optional[str] = None
-    name: Optional[str] = None 
+    name: Optional[str] = None
 
 # 4. Standard response for success messages
 class ResponseMessage(BaseModel):

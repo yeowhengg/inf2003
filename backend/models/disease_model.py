@@ -56,20 +56,6 @@ class DiseaseTransmission(Base):
     transmission_id = Column(Integer, ForeignKey("transmission_methods.transmission_id", ondelete="CASCADE"), primary_key=True)
 
 
-class Treatment(Base):
-    __tablename__ = "treatments"
-
-    treatment_id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(Text, unique=True, nullable=False)
-
-
-class DiseaseTreatment(Base):
-    __tablename__ = "disease_treatments"
-
-    disease_id = Column(Integer, ForeignKey("diseases.disease_id", ondelete="CASCADE"), primary_key=True)
-    treatment_id = Column(Integer, ForeignKey("treatments.treatment_id", ondelete="CASCADE"), primary_key=True)
-
-
 class WhoIndicator(Base):
     __tablename__ = "who_indicators"
 

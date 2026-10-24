@@ -217,10 +217,6 @@ def disease_details(disease_id: int, db: Session = Depends(get_db)):
                 .join(m.DiseaseSymptom, m.Symptom.symptom_id == m.DiseaseSymptom.symptom_id)
                 .filter(m.DiseaseSymptom.disease_id == disease_id)
                 .order_by(m.Symptom.name).all())
-    treatments = (db.query(m.Treatment.name)
-                  .join(m.DiseaseTreatment, m.Treatment.treatment_id == m.DiseaseTreatment.treatment_id)
-                  .filter(m.DiseaseTreatment.disease_id == disease_id)
-                  .order_by(m.Treatment.name).all())
     transmissions = (db.query(m.TransmissionMethod.name, m.TransmissionMethod.description)
                      .join(m.DiseaseTransmission,
                            m.TransmissionMethod.transmission_id == m.DiseaseTransmission.transmission_id)
@@ -247,7 +243,6 @@ def disease_details(disease_id: int, db: Session = Depends(get_db)):
             "source_url": info.source_url if info else None,
         },
         "symptoms": [s.name for s in symptoms],
-        "treatments": [t.name for t in treatments],
         "transmission": [{"name": t.name, "description": t.description} for t in transmissions],
         "indicators": [{"indicator_code": i.indicator_code,
                         "indicator_name": i.indicator_name,
