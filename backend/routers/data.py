@@ -4,7 +4,8 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from database.db import get_db
-from database.observations import get_observations
+from database.observations import (get_coverage, get_metadata, get_observations, get_quality,
+                                   get_statistics, get_trends)
 from models import disease_model as m
 
 router = APIRouter(prefix="/api/diseases", tags=["diseases"])
@@ -117,6 +118,76 @@ def list_diseases(
         "page": page, "page_size": page_size, "total": total,
         "pages": (total + page_size - 1) // page_size,
     }
+
+
+@router.get("/coverage")
+def disease_coverage(
+    doid: list[str] = Query(default=[]),
+    db: Session = Depends(get_db),
+):
+    """MongoDB summaries for at most 20 known diseases, used on the homepage."""
+    if not doid or len(doid) > 20 or any(len(value) > 40 for value in doid):
+        raise HTTPException(status_code=422, detail="Supply 1 to 20 DOIDs")
+    existing = {row[0] for row in db.query(m.Disease.doid).filter(m.Disease.doid.in_(doid)).all()}
+    return get_coverage(sorted(existing))
+
+
+@router.get("/{disease_id}/metadata")
+def disease_metadata(disease_id: int, db: Session = Depends(get_db)):
+    """MongoDB aggregation: valid observations, years, indicators and places."""
+    disease = db.get(m.Disease, disease_id)
+    if disease is None:
+        raise HTTPException(status_code=404, detail="Disease not found")
+    return get_metadata(disease.doid)
+
+
+@router.get("/{disease_id}/statistics")
+def disease_statistics(
+    disease_id: int,
+    indicator_code: str | None = Query(default=None, max_length=100),
+    location_type: str | None = Query(default=None, pattern="^(GLOBAL|REGION|COUNTRY)$"),
+    location: str | None = Query(default=None, min_length=1, max_length=30),
+    year: int | None = Query(default=None, ge=1900, le=2100),
+    limit: int = Query(default=20, ge=1, le=50),
+    db: Session = Depends(get_db),
+):
+    """Comparable source measurements; marks duplicated dimensions as ambiguous."""
+    disease = db.get(m.Disease, disease_id)
+    if disease is None:
+        raise HTTPException(status_code=404, detail="Disease not found")
+    return get_statistics(disease.doid, indicator_code=indicator_code,
+                          location_type=location_type,
+                          location=location.upper() if location else None,
+                          year=year, limit=limit)
+
+
+@router.get("/{disease_id}/trends")
+def disease_trends(
+    disease_id: int,
+    indicator_code: str = Query(min_length=1, max_length=100),
+    location_type: str = Query(default="GLOBAL", pattern="^(GLOBAL|REGION|COUNTRY)$"),
+    location: str = Query(default="GLOBAL", min_length=1, max_length=30),
+    year_from: int | None = Query(default=None, ge=1900, le=2100),
+    year_to: int | None = Query(default=None, ge=1900, le=2100),
+    db: Session = Depends(get_db),
+):
+    if year_from is not None and year_to is not None and year_from > year_to:
+        raise HTTPException(status_code=422, detail="year_from must not exceed year_to")
+    disease = db.get(m.Disease, disease_id)
+    if disease is None:
+        raise HTTPException(status_code=404, detail="Disease not found")
+    return get_trends(disease.doid, indicator_code=indicator_code,
+                      location_type=location_type, location=location.upper(),
+                      year_from=year_from, year_to=year_to)
+
+
+@router.get("/{disease_id}/quality")
+def disease_quality(disease_id: int, db: Session = Depends(get_db)):
+    """MongoDB aggregation: excluded values and potential duplicate groups."""
+    disease = db.get(m.Disease, disease_id)
+    if disease is None:
+        raise HTTPException(status_code=404, detail="Disease not found")
+    return get_quality(disease.doid)
 
 
 @router.get("/{disease_id}/observations")

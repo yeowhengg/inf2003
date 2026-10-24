@@ -93,6 +93,25 @@ async function showHome(ticket) {
     add(bottom, el('p', 'small', 'Looking for something else? Explore the complete A–Z list.'),
         link('View all diseases →', '#/browse', 'text-link'));
     main.append(bottom);
+    // One batched Mongo aggregation enriches the homepage when configured.
+    // The featured list remains fully usable without MongoDB.
+    const ids = data.items.map(item => item.doid).filter(Boolean);
+    if (ids.length) {
+      const params = new URLSearchParams();
+      ids.forEach(doid => params.append('doid', doid));
+      request(`/coverage?${params}`).then(coverage => {
+        if (ticket !== navigationId || !coverage.available) return;
+        data.items.forEach((d, index) => {
+          const item = coverage.items?.[d.doid];
+          if (!item) return;
+          const row = list.children[index];
+          if (!row) return;
+          const summary = `${formatMeasure(item.valid_observation_count)} WHO observations · ${item.country_count} countries · ${item.first_year}–${item.last_year}`;
+          const meta = row.querySelector('.row-meta');
+          meta.textContent += ` · ${summary}`;
+        });
+      }).catch(() => {});
+    }
   } catch (err) {
     if (ticket === navigationId) list.replaceChildren(el('p', 'error', err.message));
   }
@@ -227,110 +246,204 @@ function fact(dl, label, value, url) {
   dl.append(row);
 }
 
-function observationValue(value) {
-  if (value === null || value === undefined || typeof value === 'object') return '—';
-  if (typeof value === 'number' && !Number.isFinite(value)) return '—';
-  return String(value);
+function formatMeasure(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  return new Intl.NumberFormat('en-SG', { maximumFractionDigits: 2 }).format(value);
 }
 
-async function observationSection(container, disease, ticket) {
+function smallTrend(points, indicatorName, location) {
+  const clean = points.filter(p => !p.ambiguous && Number.isFinite(p.value) && Number.isFinite(p.year));
+  if (clean.length < 2) return el('p', 'muted', 'Not enough unique observations to draw a trend.');
+  const width = 620, height = 170, left = 12, right = 12, top = 18, bottom = 28;
+  const lowYear = Math.min(...points.map(p => p.year));
+  const highYear = Math.max(...points.map(p => p.year));
+  const lowValue = Math.min(...clean.map(p => p.value));
+  const highValue = Math.max(...clean.map(p => p.value));
+  const x = year => left + ((year - lowYear) / Math.max(1, highYear - lowYear)) * (width - left - right);
+  const y = value => top + (highValue === lowValue ? 0.5 : (highValue - value) / (highValue - lowValue)) * (height - top - bottom);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `${indicatorName} in ${location} from ${lowYear} to ${highYear}`);
+  svg.classList.add('trend-svg');
+  const draw = (type, attributes, text) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', type);
+    Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, String(value)));
+    if (text !== undefined) node.textContent = text;
+    svg.appendChild(node);
+    return node;
+  };
+  draw('line', { x1: left, y1: height - bottom + 3, x2: width - right, y2: height - bottom + 3, stroke: '#ddd' });
+  // Missing/ambiguous years are gaps, not observations with value zero.
+  let path = '';
+  let continuous = false;
+  points.forEach(point => {
+    if (point.ambiguous || !Number.isFinite(point.value)) { continuous = false; return; }
+    path += `${continuous ? ' L' : ' M'}${x(point.year).toFixed(2)},${y(point.value).toFixed(2)}`;
+    continuous = true;
+  });
+  draw('path', { d: path, stroke: '#262626', 'stroke-width': 2, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  clean.forEach(point => draw('circle', { cx: x(point.year), cy: y(point.value), r: 2.3, fill: '#262626' }));
+  draw('text', { x: left, y: height - 6, fill: '#666', 'font-size': 11 }, String(lowYear));
+  draw('text', { x: width - right, y: height - 6, fill: '#666', 'font-size': 11, 'text-anchor': 'end' }, String(highYear));
+  draw('text', { x: left, y: 11, fill: '#666', 'font-size': 11 }, `High: ${formatMeasure(highValue)}`);
+  draw('text', { x: width - right, y: height - bottom - 7, fill: '#666', 'font-size': 11, 'text-anchor': 'end' }, `Low: ${formatMeasure(lowValue)}`);
+  return svg;
+}
+
+async function mongoSection(container, disease, ticket) {
   const section = el('section', 'detail-section');
-  add(section, el('h2', '', 'WHO observations'),
-      el('p', 'note', 'Values are taken from the imported WHO dataset. Rates, counts and percentages are not directly comparable.'));
-  const holder = el('div', 'loading', 'Checking statistics availability...');
-  section.append(holder);
+  add(section, el('h2', '', 'Statistics and data coverage'),
+      el('p', 'note', 'Statistical observations from the imported WHO dataset. Counts, rates and percentages use different units and must not be compared directly.'));
+  const body = el('div', 'loading', 'Checking available WHO statistics...');
+  section.append(body);
   container.append(section);
 
-  const load = async filters => {
-    const query = new URLSearchParams({ limit: '15', ...filters });
+  let metadata;
+  try {
+    metadata = await request(`/${disease.disease_id}/metadata`);
+  } catch (error) {
+    if (ticket === navigationId) body.replaceChildren(el('p', 'muted', 'The WHO statistics service is currently unavailable. Disease descriptions remain accessible.'));
+    return;
+  }
+  if (ticket !== navigationId) return;
+  if (!metadata.available) {
+    body.replaceChildren(el('p', 'muted', 'MongoDB is not connected. Import the WHO observations and configure MONGODB_URI to show statistical summaries.'));
+    return;
+  }
+  if (!metadata.has_data) {
+    body.replaceChildren(el('p', 'muted', 'No usable statistical observations are available for this disease.'));
+    return;
+  }
+
+  const coverage = el('dl', 'coverage-grid');
+  [
+    ['Usable observations', formatMeasure(metadata.valid_observation_count)],
+    ['Countries', formatMeasure(metadata.country_count)],
+    ['Year range', `${metadata.first_year}–${metadata.last_year}`],
+    ['Indicators', formatMeasure(metadata.indicator_count)],
+  ].forEach(([label, value]) => {
+    const wrapper = el('div', 'coverage-fact');
+    add(wrapper, el('dt', '', label), el('dd', '', value));
+    coverage.append(wrapper);
+  });
+  body.replaceChildren(coverage);
+  if (metadata.excluded_observation_count) {
+    body.append(el('p', 'note', `${formatMeasure(metadata.excluded_observation_count)} imported observations were excluded because their measurements were missing or invalid.`));
+  }
+
+  if (!metadata.indicators?.length || !Object.keys(metadata.locations || {}).length) return;
+  const form = el('form', 'data-controls');
+  const field = (label, id) => {
+    const wrapper = el('div', 'field');
+    const labelNode = el('label', '', label);
+    labelNode.htmlFor = id;
+    const select = el('select');
+    select.id = id;
+    add(wrapper, labelNode, select);
+    form.append(wrapper);
+    return select;
+  };
+  const indicatorSelect = field('WHO indicator', 'mongo-indicator');
+  metadata.indicators.forEach(item => {
+    const option = el('option', '', item.name || item.code);
+    option.value = item.code;
+    indicatorSelect.append(option);
+  });
+  const scopeSelect = field('Geographical scope', 'mongo-scope');
+  const scopes = ['GLOBAL', 'COUNTRY', 'REGION'].filter(type => metadata.locations[type]?.length);
+  scopes.forEach(type => {
+    const option = el('option', '', type === 'GLOBAL' ? 'Global' : type === 'COUNTRY' ? 'Country' : 'Region');
+    option.value = type;
+    scopeSelect.append(option);
+  });
+  const placeSelect = field('Location code', 'mongo-location');
+  const updatePlaces = () => {
+    placeSelect.replaceChildren();
+    (metadata.locations[scopeSelect.value] || []).forEach(code => {
+      const option = el('option', '', code === 'GLOBAL' ? 'Worldwide' : code);
+      option.value = code;
+      placeSelect.append(option);
+    });
+  };
+  updatePlaces();
+  scopeSelect.addEventListener('change', updatePlaces);
+
+  const yearWrapper = el('div', 'field');
+  const yearLabel = el('label', '', 'Year (optional)');
+  yearLabel.htmlFor = 'mongo-year';
+  const yearInput = el('input');
+  yearInput.id = 'mongo-year';
+  yearInput.type = 'number';
+  yearInput.min = String(metadata.first_year);
+  yearInput.max = String(metadata.last_year);
+  yearInput.placeholder = 'Latest available';
+  add(yearWrapper, yearLabel, yearInput);
+  form.append(yearWrapper);
+  const button = el('button', 'button', 'View statistics');
+  button.type = 'submit';
+  form.append(button);
+  body.append(form);
+  const output = el('div', 'stat-output');
+  body.append(output);
+
+  let refreshId = 0;
+  const refresh = async () => {
+    if (!indicatorSelect.value || !placeSelect.value) return;
+    const ownRefresh = ++refreshId;
+    output.replaceChildren(el('p', 'loading', 'Loading statistics...'));
+    const args = new URLSearchParams({ indicator_code: indicatorSelect.value,
+      location_type: scopeSelect.value, location: placeSelect.value });
+    const statArgs = new URLSearchParams(args);
+    statArgs.set('limit', '15');
+    if (yearInput.value) statArgs.set('year', yearInput.value);
     try {
-      const result = await request(`/${disease.disease_id}/observations?${query}`);
-      if (ticket !== navigationId) return;
-      if (!result.available) {
-        holder.replaceChildren(el('p', 'muted', 'WHO observations are not connected on this server. Indicator definitions are still listed below.'));
-        return;
-      }
-      if (!result.items.length) {
-        holder.replaceChildren(el('p', 'muted', 'No observations match the selected filters.'));
+      const [stats, trends] = await Promise.all([
+        request(`/${disease.disease_id}/statistics?${statArgs}`),
+        request(`/${disease.disease_id}/trends?${args}`),
+      ]);
+      if (ticket !== navigationId || ownRefresh !== refreshId) return;
+      output.replaceChildren();
+      const selected = metadata.indicators.find(item => item.code === indicatorSelect.value);
+      const headingText = selected?.name || indicatorSelect.value;
+      const trendBlock = el('div', 'trend-block');
+      add(trendBlock, el('h3', '', 'Historical trend'),
+          smallTrend(trends.points || [], headingText, placeSelect.value));
+      const ambiguous = (trends.points || []).filter(p => p.ambiguous).length;
+      if (ambiguous) trendBlock.append(el('p', 'note', `${ambiguous} year(s) have repeated observations and are omitted from the trend line.`));
+      output.append(trendBlock);
+      output.append(el('h3', '', 'Available measurements'));
+      if (!stats.items?.length) {
+        output.append(el('p', 'muted', 'No measurements match your chosen year or location.'));
         return;
       }
       const wrap = el('div', 'table-wrap');
       const table = el('table', 'data-table');
-      const thead = el('thead');
-      const trHead = el('tr');
-      ['Indicator', 'Location', 'Year', 'Value'].forEach(head => trHead.append(el('th', '', head)));
-      thead.append(trHead);
-      table.append(thead);
+      const head = el('thead');
+      const headingRow = el('tr');
+      ['Year', 'Value', 'Low estimate', 'High estimate'].forEach(text => headingRow.append(el('th', '', text)));
+      head.append(headingRow);
+      table.append(head);
       const tbody = el('tbody');
-      result.items.forEach(item => {
+      stats.items.forEach(item => {
         const row = el('tr');
-        [item.indicator_name, item.location, item.year, observationValue(item.value)].forEach(value => row.append(el('td', '', value ?? '—')));
+        [item.year, item.ambiguous ? `Ambiguous (${item.record_count} records)` : formatMeasure(item.value),
+         formatMeasure(item.low), formatMeasure(item.high)]
+          .forEach(value => row.append(el('td', '', value)));
         tbody.append(row);
       });
       table.append(tbody);
       wrap.append(table);
-      holder.replaceChildren(wrap);
-    } catch (err) {
-      if (ticket === navigationId) holder.replaceChildren(el('p', 'error', err.message));
+      output.append(wrap);
+      output.append(el('p', 'note', 'Values retain the units indicated in the WHO indicator name. Estimates are not added or averaged across places. Repeated measurement keys are flagged as ambiguous.'));
+    } catch (error) {
+      if (ticket === navigationId && ownRefresh === refreshId) {
+        output.replaceChildren(el('p', 'muted', 'The statistical measurements could not be loaded. Please retry.'));
+      }
     }
   };
-
-  // The service works without MongoDB, so the first request determines whether
-  // observation filter controls would be useful.
-  const initial = await request(`/${disease.disease_id}/observations?limit=15`).catch(() => null);
-  if (ticket !== navigationId) return;
-  if (!initial?.available) {
-    holder.replaceChildren(el('p', 'muted', 'WHO observations are not connected on this server. The linked indicators are still listed below.'));
-    return;
-  }
-
-  const controls = el('form', 'data-controls');
-  const indicatorField = el('div', 'field');
-  const indicatorLabel = el('label', '', 'Indicator');
-  indicatorLabel.htmlFor = 'obs-indicator';
-  const indicator = el('select');
-  indicator.id = 'obs-indicator';
-  const defaultOption = el('option', '', 'All indicators');
-  defaultOption.value = '';
-  indicator.append(defaultOption);
-  disease.indicators.forEach(item => {
-    const option = el('option', '', item.indicator_name);
-    option.value = item.indicator_code;
-    indicator.append(option);
-  });
-  add(indicatorField, indicatorLabel, indicator);
-  const locationField = el('div', 'field');
-  const locationLabel = el('label', '', 'Location code');
-  locationLabel.htmlFor = 'obs-location';
-  const location = el('input');
-  location.id = 'obs-location';
-  location.placeholder = 'e.g. SGP';
-  location.maxLength = 30;
-  add(locationField, locationLabel, location);
-  const yearField = el('div', 'field');
-  const yearLabel = el('label', '', 'Year');
-  yearLabel.htmlFor = 'obs-year';
-  const year = el('input');
-  year.id = 'obs-year';
-  year.type = 'number';
-  year.min = 1900;
-  year.max = 2100;
-  year.placeholder = 'All years';
-  add(yearField, yearLabel, year);
-  const submit = el('button', 'button', 'Filter data');
-  submit.type = 'submit';
-  controls.append(indicatorField, locationField, yearField, submit);
-  controls.addEventListener('submit', event => {
-    event.preventDefault();
-    const options = {};
-    if (indicator.value) options.indicator_code = indicator.value;
-    if (location.value.trim()) options.location = location.value.trim().toUpperCase();
-    if (year.value) options.year = year.value;
-    holder.textContent = 'Loading data...';
-    load(options);
-  });
-  section.insertBefore(controls, holder);
-  await load({});
+  form.addEventListener('submit', event => { event.preventDefault(); refresh(); });
+  await refresh();
 }
 
 async function showDisease(ticket, diseaseId) {
@@ -379,10 +492,11 @@ async function showDisease(ticket, diseaseId) {
     } else {
       indicatorBlock.append(el('p', 'muted', 'No WHO indicator mapping has been recorded.'));
     }
-    content.append(indicatorBlock);
+    const mongoSlot = el('div');
+    content.append(mongoSlot, indicatorBlock);
     add(grid, content, sidebar);
     add(main, breadcrumb, pageHeading, grid);
-    await observationSection(content, d, ticket);
+    await mongoSection(mongoSlot, d, ticket);
   } catch (err) {
     if (ticket !== navigationId) return;
     main.replaceChildren();

@@ -1,6 +1,6 @@
 """Disease Wiki FastAPI entrypoint.
 
-Run from the backend directory: uvicorn main:app --reload --port 7777
+From the project root: python backend/main.py
 """
 from pathlib import Path
 

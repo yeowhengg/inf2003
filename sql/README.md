@@ -1,20 +1,5 @@
-foreseeable job scope:
-the package that handles SQL relational database stuff
+# Relational dataset (PostgreSQL)
 
-- task:
-1. Install postgresql on ur local machine
-- sudo apt-get install postgresql
+`disease_wiki.sql` is the team's original PostgreSQL 18 full database dump. It is **not** a portable data-only SQL import: the dump starts with `DROP DATABASE disease_wiki`, creates a new database with a Windows-specific locale, and uses `\connect` and ownership commands. **Do not run it against an existing populated database**.
 
-2. sudo -i -u postgres psql (wsl2)
-
-3. type in the following commands below (copy and paste)
-    postgres=# CREATE USER "2003" WITH PASSWORD 'ilove2003';
-    postgres=# CREATE DATABASE disease_wiki;
-    postgres=# GRANT ALL PRIVILEGES ON DATABASE disease_wiki TO "2003";
-    postgres=# GRANT ALL ON SCHEMA public TO "2003";
-
-4. Import datasets given by Saran
-psql -U 2003 -h localhost -d disease_wiki -f disease_wiki.sql
-NOTE: -f disease_wiki.sql should be the full file path! If disease_wiki.sql is in C:/Users/yeowheng/Desktop, 
--f should be C:/Users/yeowheng/Desktop/disease_wiki.sql
-
+If the team's PostgreSQL instance is already set up, no import is necessary. The backend connects by default to the original development database using `postgresql+psycopg2://2003:ilove2003@localhost:5432/disease_wiki`. Override with `DATABASE_URL` as described in `../README.md`.

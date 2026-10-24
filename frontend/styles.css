@@ -111,3 +111,13 @@ h3 { font-size: 15px; font-weight: 650; margin-bottom: 9px; }
   main { padding-top: 26px; }
   .row-number { flex-basis: 18px; }
 }
+/* MongoDB data summaries: deliberately plain typography and borders. */
+.coverage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; margin: 5px 0 21px; }
+.coverage-fact { padding: 12px 0; border-bottom: 1px solid #e6e6e6; }
+.coverage-fact dt { color: #777; font-size: 12px; }
+.coverage-fact dd { margin: 3px 0 0; font-size: 20px; font-weight: 550; }
+.trend-block { border-top: 1px solid #eee; margin-top: 22px; padding-top: 18px; }
+.trend-svg { width: 100%; height: auto; display: block; margin: 4px 0 18px; }
+.stat-output h3 { margin: 18px 0 7px; }
+.data-controls select, .data-controls input { min-width: 104px; max-width: 200px; }
+@media (max-width: 480px) { .coverage-grid { gap: 0 12px; } .data-controls .field { width: 100%; } .data-controls .field select, .data-controls .field input { max-width: none; width: 100%; } }

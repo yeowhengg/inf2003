@@ -1,12 +1,3 @@
-# Disease Wiki backend
+# Backend
 
-FastAPI 2.0 reads the existing PostgreSQL disease schema with SQLAlchemy and optionally reads MongoDB WHO observations. Start the server **from this directory** with:
-
-```bash
-pip install -r requirements.txt
-uvicorn main:app --reload --port 7777
-```
-
-Without `DATABASE_URL`, the original local PostgreSQL credentials are used. For the portable preview, set `DATABASE_URL=sqlite:///../demo/disease_wiki_demo.sqlite` before starting. Visit `/docs` for the endpoint schema and `/wiki` for the actual site.
-
-Full setup, SQL import cautions and MongoDB configuration are in the project-root `README.md`.
+Start from the **project root** with `python backend/main.py` after installing `backend/requirements.txt` and setting up the databases. FastAPI serves both the frontend (`/wiki`) and JSON API (`/api/diseases/...`). PostgreSQL defaults to the original team connection; MongoDB defaults to `mongodb://127.0.0.1:27017`. See `../README.md` for manual MongoDB import, indexing and validation commands.
