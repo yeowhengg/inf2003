@@ -3,6 +3,10 @@
 From the project root: python backend/main.py
 """
 from pathlib import Path
+import sys
+
+# Allow the same ETL package to be used by this entrypoint and by its CLI scripts.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, RedirectResponse

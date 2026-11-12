@@ -28,9 +28,16 @@ function link(label, href, className = '') {
 
 function diseaseHref(id) { return `#/disease/${encodeURIComponent(id)}`; }
 
-async function request(path) {
-  const res = await fetch(`${API}${path}`, { headers: { Accept: 'application/json' } });
+async function request(path, options = {}) {
+  const res = await fetch(`${API}${path}`, {
+    ...options, headers: { Accept: 'application/json', ...options.headers },
+  });
   if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    if (typeof error.detail === 'string') throw new Error(error.detail);
+    if (Array.isArray(error.detail)) {
+      throw new Error(error.detail.map(item => `${(item.loc || []).slice(1).join('.') || 'Request'}: ${item.msg}`).join(' '));
+    }
     if (res.status === 404) throw new Error('The requested disease was not found.');
     throw new Error('Unable to load information. Check that the backend and database are running.');
   }
@@ -70,7 +77,7 @@ function diseaseRow(d, position = null) {
 
 async function showHome(ticket) {
   add(main, heading('A simple reference', 'Understand diseases, without the clutter.',
-                    'Browse descriptions, symptoms, causes, prevention and available WHO statistics. All information comes from the project dataset.'));
+                    'Browse disease information and available WHO statistics. Search the catalogue to find and add more diseases.'));
   const section = el('section');
   const sectionHeader = el('div', 'section-header');
   add(sectionHeader, el('h2', '', '10 featured diseases'), link('Browse all diseases →', '#/browse', 'text-link'));
@@ -126,6 +133,65 @@ function browseHref({ q = '', letter = '', mortality_only = false, page = 1 }) {
   return `#/browse${qs.size ? '?' + qs.toString() : ''}`;
 }
 
+function importPanel(query) {
+  const panel = el('details', 'import-panel');
+  add(panel, el('summary', '', 'Find and add a disease'),
+      el('p', 'small', 'Review a Disease Ontology match before importing it. WHO statistics appear only when they exist in the prepared dataset.'));
+  const find = el('button', 'outline-button', query ? `Find “${query}” in Disease Ontology` : 'Enter a disease name in the search above first');
+  find.type = 'button';
+  find.disabled = query.length < 2;
+  const label = el('label', 'checkbox-label');
+  const medline = el('input');
+  medline.type = 'checkbox';
+  medline.checked = true;
+  add(label, medline, el('span', '', 'Include MedlinePlus sections when the topic title matches'));
+  const output = el('div');
+  add(panel, find, label, output);
+  find.onclick = async () => {
+    find.disabled = true;
+    output.replaceChildren(el('p', 'small', 'Searching Disease Ontology...'));
+    try {
+      const data = await request(`/discover?${new URLSearchParams({ q: query })}`);
+      output.replaceChildren();
+      if (!data.items.length) output.append(el('p', 'small', 'No matching disease was found. Try another name in the search above.'));
+      data.items.forEach(item => {
+        const card = el('article', 'detail-section');
+        add(card, el('h3', '', `${item.name} · ${item.doid}`), el('p', '', item.definition || 'No definition is available.'),
+            link('View source', item.source_url, 'text-link'));
+        if (item.disease_id) {
+          card.append(link('Already imported — view disease →', diseaseHref(item.disease_id), 'text-link import-link'));
+        } else {
+          const button = el('button', 'outline-button', 'Import this disease');
+          button.type = 'button';
+          const status = el('p', 'small');
+          status.setAttribute('role', 'status');
+          add(card, button, status);
+          button.onclick = async () => {
+            button.disabled = true;
+            status.textContent = 'Importing reference information...';
+            try {
+              const result = await request('/import', { method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ doid: item.doid, include_medline: medline.checked }) });
+              status.textContent = [result.created ? 'Disease added.' : 'Disease already exists.', ...result.notes].join(' ');
+              button.replaceWith(link('View disease →', diseaseHref(result.disease_id), 'text-link import-link'));
+            } catch (error) {
+              status.textContent = error.message;
+              button.disabled = false;
+            }
+          };
+        }
+        output.append(card);
+      });
+    } catch (error) {
+      output.replaceChildren(el('p', 'error', error.message));
+    } finally {
+      find.disabled = false;
+    }
+  };
+  return panel;
+}
+
 async function showBrowse(ticket, query) {
   const params = new URLSearchParams(query);
   const state = {
@@ -162,7 +228,7 @@ async function showBrowse(ticket, query) {
     if (window.location.hash === target) navigate();
     else window.location.hash = target;
   });
-  main.append(form);
+  add(main, form, importPanel(state.q.trim()));
 
   const alphabet = el('nav', 'alphabet');
   alphabet.setAttribute('aria-label', 'Browse diseases by first letter');
@@ -214,10 +280,11 @@ async function showBrowse(ticket, query) {
   }
 }
 
-function textSection(container, name, value) {
+function textSection(container, name, value, source) {
   if (!value || !String(value).trim()) return;
   const section = el('section', 'detail-section');
   add(section, el('h2', '', name), el('p', '', value));
+  if (source) section.append(el('p', 'small', `Source: ${source}`));
   container.append(section);
 }
 
@@ -248,47 +315,27 @@ function fact(dl, label, value, url) {
 
 function formatMeasure(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  if (value !== 0 && Math.abs(value) < 0.01) return value.toPrecision(3);
   return new Intl.NumberFormat('en-SG', { maximumFractionDigits: 2 }).format(value);
 }
 
-function smallTrend(points, indicatorName, location) {
-  const clean = points.filter(p => !p.ambiguous && Number.isFinite(p.value) && Number.isFinite(p.year));
-  if (clean.length < 2) return el('p', 'muted', 'Not enough unique observations to draw a trend.');
-  const width = 620, height = 170, left = 12, right = 12, top = 18, bottom = 28;
-  const lowYear = Math.min(...points.map(p => p.year));
-  const highYear = Math.max(...points.map(p => p.year));
-  const lowValue = Math.min(...clean.map(p => p.value));
-  const highValue = Math.max(...clean.map(p => p.value));
-  const x = year => left + ((year - lowYear) / Math.max(1, highYear - lowYear)) * (width - left - right);
-  const y = value => top + (highValue === lowValue ? 0.5 : (highValue - value) / (highValue - lowValue)) * (height - top - bottom);
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `${indicatorName} in ${location} from ${lowYear} to ${highYear}`);
-  svg.classList.add('trend-svg');
-  const draw = (type, attributes, text) => {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', type);
-    Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, String(value)));
-    if (text !== undefined) node.textContent = text;
-    svg.appendChild(node);
-    return node;
-  };
-  draw('line', { x1: left, y1: height - bottom + 3, x2: width - right, y2: height - bottom + 3, stroke: '#ddd' });
-  // Missing/ambiguous years are gaps, not observations with value zero.
-  let path = '';
-  let continuous = false;
-  points.forEach(point => {
-    if (point.ambiguous || !Number.isFinite(point.value)) { continuous = false; return; }
-    path += `${continuous ? ' L' : ' M'}${x(point.year).toFixed(2)},${y(point.value).toFixed(2)}`;
-    continuous = true;
+function measurementTable(items) {
+  const wrap = el('div', 'table-wrap');
+  const table = el('table', 'data-table');
+  const head = el('thead');
+  const headings = el('tr');
+  ['Year', 'Value', 'Low estimate', 'High estimate'].forEach(text => headings.append(el('th', '', text)));
+  head.append(headings);
+  const body = el('tbody');
+  items.forEach(item => {
+    const row = el('tr');
+    [item.year, item.ambiguous ? `Ambiguous (${item.record_count} records)` : formatMeasure(item.value),
+     formatMeasure(item.low), formatMeasure(item.high)].forEach(value => row.append(el('td', '', value)));
+    body.append(row);
   });
-  draw('path', { d: path, stroke: '#262626', 'stroke-width': 2, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-  clean.forEach(point => draw('circle', { cx: x(point.year), cy: y(point.value), r: 2.3, fill: '#262626' }));
-  draw('text', { x: left, y: height - 6, fill: '#666', 'font-size': 11 }, String(lowYear));
-  draw('text', { x: width - right, y: height - 6, fill: '#666', 'font-size': 11, 'text-anchor': 'end' }, String(highYear));
-  draw('text', { x: left, y: 11, fill: '#666', 'font-size': 11 }, `High: ${formatMeasure(highValue)}`);
-  draw('text', { x: width - right, y: height - bottom - 7, fill: '#666', 'font-size': 11, 'text-anchor': 'end' }, `Low: ${formatMeasure(lowValue)}`);
-  return svg;
+  add(table, head, body);
+  wrap.append(table);
+  return wrap;
 }
 
 async function mongoSection(container, disease, ticket) {
@@ -299,6 +346,94 @@ async function mongoSection(container, disease, ticket) {
   section.append(body);
   container.append(section);
 
+  const importButton = el('button', 'outline-button', 'Download and import WHO statistics');
+  importButton.type = 'button';
+  importButton.disabled = true;
+  const status = el('p', 'small');
+  status.setAttribute('role', 'status');
+  section.insertBefore(importButton, body);
+  section.insertBefore(status, body);
+  const findPanel = el('details', 'import-panel');
+  add(findPanel, el('summary', '', 'Find a WHO indicator'),
+      el('p', 'small', 'Search the official WHO catalogue. Check the disease, population and measurement before linking an indicator to this page.'));
+  const findForm = el('form', 'browse-form');
+  const findInput = el('input');
+  findInput.type = 'search';
+  findInput.value = disease.name;
+  findInput.minLength = 2;
+  findInput.maxLength = 100;
+  findInput.required = true;
+  findInput.setAttribute('aria-label', 'Search WHO indicators by disease or indicator code');
+  const findButton = el('button', 'outline-button', 'Search WHO');
+  findButton.type = 'submit';
+  add(findForm, findInput, findButton);
+  const matches = el('div');
+  add(findPanel, findForm, matches);
+  section.insertBefore(findPanel, body);
+  let importing = false;
+  const runImport = async indicatorCode => {
+    if (importing) return;
+    importing = true;
+    importButton.disabled = true;
+    matches.querySelectorAll('button').forEach(button => button.disabled = true);
+    status.textContent = 'Downloading observations from WHO, then importing them. Large indicators may take a few minutes...';
+    try {
+      const options = { method: 'POST' };
+      if (indicatorCode) {
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify({ indicator_code: indicatorCode });
+      }
+      const result = await request(`/${disease.disease_id}/import-statistics`, options);
+      if (ticket !== navigationId) return;
+      status.textContent = `${result.downloaded} observations downloaded from WHO. ${result.inserted} added; ${result.existing} already present (${result.updated} refreshed). ${result.usable} usable observations across ${result.indicators} indicators.`;
+      if (result.skipped) status.textContent += ` ${result.skipped} source rows skipped because their year or location is unsupported.`;
+      const refresh = link('Refresh disease details', diseaseHref(disease.disease_id), 'text-link');
+      refresh.onclick = event => { event.preventDefault(); navigate(); };
+      status.append(document.createTextNode(' '), refresh);
+      await renderMongoData(body, disease, ticket);
+    } catch (error) {
+      if (ticket === navigationId) {
+        status.textContent = error.message;
+        findPanel.open = true;
+      }
+    } finally {
+      importing = false;
+      importButton.disabled = false;
+      matches.querySelectorAll('button').forEach(button => button.disabled = false);
+    }
+  };
+  importButton.onclick = () => runImport();
+  findForm.onsubmit = async event => {
+    event.preventDefault();
+    findButton.disabled = true;
+    matches.replaceChildren(el('p', 'small', 'Searching WHO indicators...'));
+    try {
+      const result = await request(`/${disease.disease_id}/who-indicators?${new URLSearchParams({ q: findInput.value.trim() })}`);
+      if (ticket !== navigationId) return;
+      matches.replaceChildren(el('p', 'small', result.total
+        ? `${result.total} WHO indicators found. Showing up to 30; refine the search if needed.`
+        : 'No WHO indicators matched. Try a broader disease name. WHO may not publish an indicator for every disease.'));
+      result.items.forEach(item => {
+        const card = el('article', 'detail-section');
+        const choose = el('button', 'outline-button', 'Download and import');
+        choose.type = 'button';
+        choose.disabled = importing;
+        choose.onclick = () => runImport(item.indicator_code);
+        add(card, el('h3', '', item.indicator_name), el('p', 'indicator-code', item.indicator_code),
+            link('View WHO source', item.source_url, 'text-link'), choose);
+        matches.append(card);
+      });
+    } catch (error) {
+      if (ticket === navigationId) matches.replaceChildren(el('p', 'error', error.message));
+    } finally {
+      findButton.disabled = false;
+    }
+  };
+  await renderMongoData(body, disease, ticket);
+  importButton.disabled = false;
+}
+
+async function renderMongoData(body, disease, ticket) {
   let metadata;
   try {
     metadata = await request(`/${disease.disease_id}/metadata`);
@@ -351,9 +486,13 @@ async function mongoSection(container, disease, ticket) {
     indicatorSelect.append(option);
   });
   const scopeSelect = field('Geographical scope', 'mongo-scope');
-  const scopes = ['GLOBAL', 'COUNTRY', 'REGION'].filter(type => metadata.locations[type]?.length);
+  const scopes = Object.keys(metadata.locations).sort((a, b) => {
+    const priority = type => ({ GLOBAL: 0, COUNTRY: 1, REGION: 2 }[type] ?? 3);
+    return priority(a) - priority(b) || a.localeCompare(b);
+  });
   scopes.forEach(type => {
-    const option = el('option', '', type === 'GLOBAL' ? 'Global' : type === 'COUNTRY' ? 'Country' : 'Region');
+    const option = el('option', '', ({ GLOBAL: 'Global', COUNTRY: 'Country', REGION: 'Region',
+      WORLDBANKINCOMEGROUP: 'World Bank income group', UNSDGREGION: 'UN SDG region' })[type] || type);
     option.value = type;
     scopeSelect.append(option);
   });
@@ -404,37 +543,15 @@ async function mongoSection(container, disease, ticket) {
       ]);
       if (ticket !== navigationId || ownRefresh !== refreshId) return;
       output.replaceChildren();
-      const selected = metadata.indicators.find(item => item.code === indicatorSelect.value);
-      const headingText = selected?.name || indicatorSelect.value;
-      const trendBlock = el('div', 'trend-block');
-      add(trendBlock, el('h3', '', 'Historical trend'),
-          smallTrend(trends.points || [], headingText, placeSelect.value));
-      const ambiguous = (trends.points || []).filter(p => p.ambiguous).length;
-      if (ambiguous) trendBlock.append(el('p', 'note', `${ambiguous} year(s) have repeated observations and are omitted from the trend line.`));
-      output.append(trendBlock);
+      const history = el('details', 'trend-block');
+      add(history, el('summary', '', 'Historical measurements'), measurementTable(trends.points || []));
+      output.append(history);
       output.append(el('h3', '', 'Available measurements'));
       if (!stats.items?.length) {
         output.append(el('p', 'muted', 'No measurements match your chosen year or location.'));
         return;
       }
-      const wrap = el('div', 'table-wrap');
-      const table = el('table', 'data-table');
-      const head = el('thead');
-      const headingRow = el('tr');
-      ['Year', 'Value', 'Low estimate', 'High estimate'].forEach(text => headingRow.append(el('th', '', text)));
-      head.append(headingRow);
-      table.append(head);
-      const tbody = el('tbody');
-      stats.items.forEach(item => {
-        const row = el('tr');
-        [item.year, item.ambiguous ? `Ambiguous (${item.record_count} records)` : formatMeasure(item.value),
-         formatMeasure(item.low), formatMeasure(item.high)]
-          .forEach(value => row.append(el('td', '', value)));
-        tbody.append(row);
-      });
-      table.append(tbody);
-      wrap.append(table);
-      output.append(wrap);
+      output.append(measurementTable(stats.items));
       output.append(el('p', 'note', 'Values retain the units indicated in the WHO indicator name. Estimates are not added or averaged across places. Repeated measurement keys are flagged as ambiguous.'));
     } catch (error) {
       if (ticket === navigationId && ownRefresh === refreshId) {
@@ -446,7 +563,182 @@ async function mongoSection(container, disease, ticket) {
   await refresh();
 }
 
-async function showDisease(ticket, diseaseId) {
+function diseaseActions(disease, ticket) {
+  const section = el('section', 'disease-management');
+  section.setAttribute('aria-label', 'Manage this disease');
+  const actions = el('div', 'action-buttons');
+  const edit = el('button', 'outline-button', 'Edit disease');
+  const remove = el('button', 'outline-button danger-button', 'Delete disease');
+  edit.type = remove.type = 'button';
+  add(actions, edit, remove);
+  const editor = el('div');
+  const confirmation = el('section', 'delete-panel');
+  confirmation.hidden = true;
+  const deleteTitle = el('h2', '', `Delete ${disease.name}?`);
+  deleteTitle.id = 'delete-disease-title';
+  confirmation.setAttribute('aria-labelledby', deleteTitle.id);
+  add(confirmation, deleteTitle, el('p', 'small', 'This permanently removes this disease, its reference content, symptom and transmission links, WHO indicator links, and its imported statistics.'));
+  const confirm = el('button', 'button danger-button', 'Confirm deletion');
+  const cancelDelete = el('button', 'outline-button', 'Cancel');
+  confirm.type = cancelDelete.type = 'button';
+  const deleteStatus = el('p', 'small');
+  deleteStatus.setAttribute('role', 'status');
+  add(confirmation, add(el('div', 'action-buttons'), confirm, cancelDelete), deleteStatus);
+  add(section, actions, editor, confirmation);
+
+  const restorePage = async notice => {
+    const nextTicket = ++navigationId;
+    main.replaceChildren();
+    await showDisease(nextTicket, disease.disease_id, notice);
+  };
+  edit.onclick = () => {
+    confirmation.hidden = true;
+    editor.replaceChildren();
+    const form = el('form', 'disease-editor');
+    add(form, el('h2', '', 'Edit disease'),
+        el('p', 'small', `Changes are local to this wiki. Edited reference sections are labelled “Edited locally”. The disease identity remains ${disease.doid}.`));
+    const fields = el('fieldset');
+    const inputs = {};
+    const field = (key, label, value, multiline = false) => {
+      const wrapper = el('div', 'field');
+      const title = el('label', '', label);
+      title.htmlFor = `edit-${key}`;
+      const input = el(multiline ? 'textarea' : 'input');
+      input.id = title.htmlFor;
+      input.name = key;
+      input.value = value || '';
+      input.maxLength = multiline ? 30000 : 255;
+      if (multiline) input.rows = key === 'symptoms' || key === 'transmission' ? 4 : 5;
+      else { input.type = 'text'; input.required = true; }
+      inputs[key] = input;
+      add(wrapper, title, input);
+      fields.append(wrapper);
+    };
+    field('name', 'Disease name', disease.name);
+    [['definition', 'Definition'], ['cause', 'Causes'], ['diagnosis', 'Diagnosis'],
+     ['treatment', 'Treatment'], ['prevention', 'Prevention']].forEach(([key, label]) =>
+      field(key, label, disease.information[key], true));
+    field('symptoms', 'Symptoms (one per line; leave blank to remove all)', disease.symptoms.join('\n'), true);
+    field('transmission', 'Transmission methods (one per line; leave blank to remove all)',
+          disease.transmission.map(item => item.name).join('\n'), true);
+    const save = el('button', 'button', 'Save changes');
+    const cancel = el('button', 'outline-button', 'Cancel');
+    save.type = 'submit';
+    cancel.type = 'button';
+    cancel.onclick = () => { editor.replaceChildren(); edit.disabled = false; remove.disabled = false; edit.focus(); };
+    const status = el('p', 'small');
+    status.setAttribute('role', 'status');
+    add(fields, add(el('div', 'action-buttons'), save, cancel));
+    add(form, fields, status);
+    editor.append(form);
+    edit.disabled = true;
+    remove.disabled = true;
+    inputs.name.focus();
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const payload = {};
+      if (inputs.name.value.trim() !== disease.name) payload.name = inputs.name.value.trim();
+      ['definition', 'cause', 'diagnosis', 'treatment', 'prevention'].forEach(key => {
+        const value = inputs[key].value.trim() || null;
+        if (value !== (disease.information[key] || null)) payload[key] = value;
+      });
+      ['symptoms', 'transmission'].forEach(key => {
+        const values = inputs[key].value.split('\n').map(value => value.trim()).filter(Boolean);
+        const previous = key === 'symptoms' ? disease.symptoms : disease.transmission.map(item => item.name);
+        if (JSON.stringify(values) !== JSON.stringify(previous)) payload[key] = values;
+      });
+      if (!Object.keys(payload).length) { status.textContent = 'No changes to save.'; return; }
+      fields.disabled = true;
+      status.textContent = 'Saving changes...';
+      try {
+        await request(`/${disease.disease_id}`, { method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (ticket === navigationId) await restorePage('Changes saved.');
+      } catch (error) {
+        if (ticket === navigationId) status.textContent = error.message;
+      } finally {
+        fields.disabled = false;
+      }
+    };
+  };
+  remove.onclick = () => { confirmation.hidden = false; deleteStatus.textContent = ''; confirm.focus(); };
+  cancelDelete.onclick = () => { confirmation.hidden = true; remove.focus(); };
+  confirm.onclick = async () => {
+    confirm.disabled = cancelDelete.disabled = edit.disabled = remove.disabled = true;
+    deleteStatus.textContent = 'Deleting disease and linked records...';
+    try {
+      const result = await request(`/${disease.disease_id}?${new URLSearchParams({ doid: disease.doid })}`, { method: 'DELETE' });
+      if (ticket !== navigationId) return;
+      const notice = el('section', 'delete-result');
+      const message = el('p', 'small', result.message);
+      add(notice, el('h1', '', `${disease.name} deleted`), message,
+          link('Back to all diseases', '#/browse', 'text-link'));
+      main.replaceChildren(notice);
+      document.title = 'Disease deleted · Disease Wiki';
+      if (result.cleanup_pending) {
+        const retry = el('button', 'outline-button', 'Retry statistics cleanup');
+        retry.type = 'button';
+        notice.append(retry);
+        retry.onclick = async () => {
+          retry.disabled = true;
+          try {
+            const retried = await request(`/${disease.disease_id}?${new URLSearchParams({ doid: disease.doid })}`, { method: 'DELETE' });
+            if (ticket !== navigationId) return;
+            message.textContent = retried.message;
+            if (!retried.cleanup_pending) retry.remove();
+          } catch (error) {
+            if (ticket === navigationId) message.textContent = error.message;
+          } finally { retry.disabled = false; }
+        };
+      }
+    } catch (error) {
+      if (ticket === navigationId) deleteStatus.textContent = error.message;
+    } finally {
+      confirm.disabled = cancelDelete.disabled = edit.disabled = remove.disabled = false;
+    }
+  };
+  return section;
+}
+
+function indicatorRow(disease, entry, ticket, cleanupPending = false) {
+  const row = el('li');
+  add(row, el('span', '', entry.indicator_name || entry.indicator_code),
+      el('span', 'indicator-code', `${entry.relationship || 'Uncategorised'} · ${entry.indicator_code}`));
+  const remove = el('button', 'outline-button indicator-delete', cleanupPending ? 'Retry statistics cleanup' : 'Delete indicator');
+  remove.type = 'button';
+  remove.setAttribute('aria-label', `${cleanupPending ? 'Retry cleanup for' : 'Delete'} ${entry.indicator_code}`);
+  const confirmation = el('div', 'indicator-confirmation');
+  confirmation.hidden = true;
+  const confirm = el('button', 'button', 'Confirm deletion');
+  const cancel = el('button', 'outline-button', 'Cancel');
+  confirm.type = cancel.type = 'button';
+  add(confirmation, el('p', 'small', `Delete ${entry.indicator_code} and its imported statistics from ${disease.name}? Other diseases using this indicator will keep their data.`),
+      add(el('div', 'action-buttons'), confirm, cancel));
+  const status = el('p', 'small indicator-delete-status', cleanupPending ? 'This indicator was removed, but its statistics still need cleanup.' : '');
+  status.setAttribute('role', 'status');
+  add(row, remove, confirmation, status);
+  const runDelete = async () => {
+    remove.disabled = confirm.disabled = cancel.disabled = true;
+    status.textContent = cleanupPending ? 'Retrying statistics cleanup...' : 'Deleting indicator and statistics...';
+    try {
+      const result = await request(`/${disease.disease_id}/indicators/${encodeURIComponent(entry.indicator_code)}`, { method: 'DELETE' });
+      if (ticket !== navigationId) return;
+      const nextTicket = ++navigationId;
+      main.replaceChildren();
+      await showDisease(nextTicket, disease.disease_id, result.message);
+    } catch (error) {
+      if (ticket === navigationId) status.textContent = error.message;
+    } finally {
+      remove.disabled = confirm.disabled = cancel.disabled = false;
+    }
+  };
+  remove.onclick = cleanupPending ? runDelete : () => { confirmation.hidden = false; confirm.focus(); };
+  confirm.onclick = runDelete;
+  cancel.onclick = () => { confirmation.hidden = true; status.textContent = ''; remove.focus(); };
+  return row;
+}
+
+async function showDisease(ticket, diseaseId, notice = '') {
   main.append(el('p', 'loading', 'Loading disease information...'));
   try {
     const d = await request(`/${diseaseId}`);
@@ -468,13 +760,13 @@ async function showDisease(ticket, diseaseId) {
     fact(facts, 'Related WHO indicators', String(d.indicators.length));
     sidebar.append(facts);
 
-    textSection(content, 'Definition', d.information.definition);
-    textSection(content, 'Causes', d.information.cause);
+    textSection(content, 'Definition', d.information.definition, d.information.definition_source);
+    textSection(content, 'Causes', d.information.cause, d.information.cause_source);
     listSection(content, 'Symptoms', d.symptoms);
-    textSection(content, 'Diagnosis', d.information.diagnosis);
-    textSection(content, 'Treatment', d.information.treatment);
+    textSection(content, 'Diagnosis', d.information.diagnosis, d.information.diagnosis_source);
+    textSection(content, 'Treatment', d.information.treatment, d.information.treatment_source);
     listSection(content, 'Related treatments', d.treatments);
-    textSection(content, 'Prevention', d.information.prevention);
+    textSection(content, 'Prevention', d.information.prevention, d.information.prevention_source);
     listSection(content, 'Transmission', d.transmission);
     if (!content.children.length) content.append(el('p', 'muted', 'Detailed descriptions are not available for this disease yet.'));
 
@@ -482,20 +774,26 @@ async function showDisease(ticket, diseaseId) {
     indicatorBlock.append(el('h2', '', 'Linked WHO indicators'));
     if (d.indicators.length) {
       const ul = el('ul', 'indicator-list');
-      d.indicators.forEach(entry => {
-        const li = el('li');
-        add(li, el('span', '', entry.indicator_name),
-            el('span', 'indicator-code', `${entry.relationship || 'Uncategorised'} · ${entry.indicator_code}`));
-        ul.append(li);
-      });
+      d.indicators.forEach(entry => ul.append(indicatorRow(d, entry, ticket)));
       indicatorBlock.append(ul);
     } else {
       indicatorBlock.append(el('p', 'muted', 'No WHO indicator mapping has been recorded.'));
     }
+    if (d.pending_indicator_cleanup?.length) {
+      const pendingList = el('ul', 'indicator-list');
+      d.pending_indicator_cleanup.forEach(code => pendingList.append(indicatorRow(d, { indicator_code: code }, ticket, true)));
+      add(indicatorBlock, el('h3', '', 'Pending indicator cleanup'), pendingList);
+    }
     const mongoSlot = el('div');
     content.append(mongoSlot, indicatorBlock);
     add(grid, content, sidebar);
-    add(main, breadcrumb, pageHeading, grid);
+    add(main, breadcrumb, pageHeading);
+    if (notice) {
+      const status = el('p', 'save-notice', notice);
+      status.setAttribute('role', 'status');
+      main.append(status);
+    }
+    add(main, diseaseActions(d, ticket), grid);
     await mongoSection(mongoSlot, d, ticket);
   } catch (err) {
     if (ticket !== navigationId) return;

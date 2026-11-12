@@ -1,6 +1,6 @@
 # Disease Wiki (INF2003 Group 73)
 
-Minimal, framework-free wiki frontend with a **single FastAPI server**, PostgreSQL disease information, and MongoDB WHO observations. This release keeps the original project structure; no demo database, scripts, test suite, containers, or Docker Compose files are included.
+Minimal, framework-free wiki frontend with a **single FastAPI server**, PostgreSQL disease information, and MongoDB WHO observations. Disease search and reference imports use Python's standard library. No npm packages, frontend build step, containers, or Docker Compose are required.
 
 ## Folder structure
 
@@ -8,6 +8,7 @@ Minimal, framework-free wiki frontend with a **single FastAPI server**, PostgreS
 project/
 ├── backend/
 │   ├── main.py                  # Single FastAPI server for website and APIs
+│   ├── import_disease.py        # Disease Ontology / MedlinePlus reference imports
 │   ├── database/
 │   │   ├── db.py                # PostgreSQL connection / SQLAlchemy
 │   │   └── observations.py      # MongoDB aggregation and metadata
@@ -27,7 +28,7 @@ project/
 └── README.md
 ```
 
-Each of the original subdirectories retains its short README. The SQL and NoSQL exports are included unchanged. No other top-level folders have been added.
+The original ETL scripts and database exports are preserved. `tests/test_import.py` contains focused checks using Python's built-in unittest module.
 
 ## First-time application setup
 
@@ -52,6 +53,80 @@ python backend/main.py
 ```
 
 This starts the frontend **and** API at `http://127.0.0.1:7777/wiki`. FastAPI documentation: `http://127.0.0.1:7777/docs`. No separate frontend command/build step, no Compose, and no `cd backend` needed. Stop with Ctrl+C.
+
+## Find and import a disease
+
+1. Open **All diseases** and search a disease name.
+2. Expand **Find and add a disease**, then search Disease Ontology.
+3. Review a matching name, DOID, definition and source link; select **Import this disease**.
+4. Follow **View disease** to the saved reference page.
+
+The backend re-fetches the selected DOID and inserts the disease and its information into PostgreSQL in one transaction. `UNIQUE(doid)` prevents duplicate imports; existing reference content is preserved. The optional MedlinePlus lookup accepts only an exact topic title or alternate-title match and extracts available reference sections. Missing sections remain empty. No clinical information is generated.
+
+WHO statistics are downloaded directly from WHO's Global Health Observatory OData API. Historical measurements are displayed as tables. Disease-to-indicator links come from existing mappings or an indicator explicitly selected by the user.
+
+Live imports require outbound HTTPS to EMBL-EBI OLS, MedlinePlus and `ghoapi.azureedge.net` (WHO). They use standard-library HTTP requests with timeouts. The root `requirements.txt` remains for the original ETL scripts; website dependencies are in `backend/requirements.txt`.
+
+Run the focused checks from the project root:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The checks use an in-memory database and mocked source responses, leaving your populated databases untouched.
+
+## Edit and delete diseases
+
+Every disease page has **Edit disease** and **Delete disease** buttons.
+
+**Edit disease** changes the name, definition, causes, diagnosis, treatment, prevention, symptoms and transmission links. Enter symptoms and transmission methods one per line. Blank reference sections clear those fields; blank lists remove the disease's links. Changed reference sections are attributed to **Edited locally**. The DOID remains fixed because it identifies the same disease in both databases. Save refreshes the page; Cancel discards the form.
+
+**Delete disease** opens a confirmation explaining the records to be removed. Confirming deletes the PostgreSQL disease and its owned records through the existing cascading foreign keys, then removes MongoDB observations for its exact DOID. Shared symptom, transmission and WHO indicator definitions remain available to other diseases. MongoDB must be reachable before the deletion starts. If statistics cleanup fails after PostgreSQL commits, the result explicitly reports the partial deletion and offers **Retry statistics cleanup**; that retry refuses to clean a DOID attached to a newly created disease at another ID.
+
+The API supports partial updates with `PATCH /api/diseases/{id}`, for example:
+
+```json
+{"name":"Updated disease name","definition":"A locally edited definition.","symptoms":["Fever","Cough"]}
+```
+
+Omitted fields are preserved. Use `null` to clear a reference section and `[]` to clear symptoms or transmission links. Names must be non-empty; unknown fields and attempts to change the DOID are rejected. Deletion uses `DELETE /api/diseases/{id}?doid=DOID:123` with the displayed disease's exact DOID. The response includes `cleanup_pending` and `observations_deleted`; repeating the same request can complete pending cleanup.
+
+Under **Linked WHO indicators**, each entry has **Delete indicator** with Confirm and Cancel. This removes that disease's indicator association and all its observations for the exact DOID/indicator pair. Other diseases' links and statistics are preserved. The catalogue entry itself is removed when its last disease link is deleted. The page refreshes its indicator list and statistical coverage after removal.
+
+Removed indicators stay excluded from the website's default statistics downloads, even if the original CSV maps them. To restore one, explicitly select it through **Find a WHO indicator**. If MongoDB cleanup fails after the SQL change, **Pending indicator cleanup** retains a retry button across reloads; finish cleanup before restoring the indicator. The feature uses a small `disease_indicator_exclusions` table, created automatically on first deletion/import on existing installations (the application's SQL role needs permission to create it). No database dump restore is needed.
+
+The API is `DELETE /api/diseases/{id}/indicators/{indicator_code}`. It returns `cleanup_pending` and `observations_deleted`, and the same request retries pending cleanup. Disease details include `pending_indicator_cleanup` for the UI.
+
+## Download and import WHO statistics
+
+Open a disease page and select **Download and import WHO statistics** under **Statistics and data coverage**:
+
+1. The backend reads that exact disease's existing PostgreSQL mappings and reviewed associations in `data/final_mappings.csv`.
+2. `ETL/download_who.py` verifies each indicator against WHO's official catalogue, downloads every page of its observations, and preserves source IDs, population dimensions, source URLs and UTC download timestamps.
+3. After download and validation, the backend saves missing indicator links to PostgreSQL and imports the downloaded observations into MongoDB's `disease_wiki.observations` collection (or your configured database/collection).
+
+If a disease has no mapping, expand **Find a WHO indicator**, search its name or an indicator code, review the official result, and select **Download and import**. This explicit selection saves a reusable disease–indicator link in PostgreSQL; there is no need to edit a CSV. Search results are candidates, not automatically approved associations. WHO may not publish an indicator for every disease.
+
+The website passes downloaded rows directly through the shared preparation/import functions; it does not read `data/who_statistics.csv` or write a shared intermediate file. A failed WHO download is reported and never replaced with reconstructed snapshot data. If MongoDB fails after the SQL transaction commits, saved links remain and importing again is safe. A partial MongoDB write can be completed by retrying.
+
+Live download and MongoDB import from the project root, using reviewed CSV mappings:
+
+```bash
+python ETL/download_who.py --doid DOID:1612
+```
+
+This saves a validated `data/who_live_observations.csv` and imports it into the configured MongoDB collection. Add `--download-only` to save without database writes; omit `--doid` to download all reviewed indicators (potentially slow). Website-only links saved in PostgreSQL are used by the website; this standalone command uses the CSV mappings. No new runtime dependency is needed.
+
+Downloaded rows use stable WHO observation IDs: repeated imports refresh source values rather than duplicate them. Source population dimensions remain separate. Legacy snapshot documents are retained; queries prefer live WHO rows for a disease/indicator once available, avoiding double-counting the snapshot. Multiple populations sharing an indicator/place/year are still flagged as ambiguous in the current measurement table rather than averaged. Rows with unsupported years/locations are reported as skipped; missing numeric values remain missing and are excluded from numeric queries.
+
+Official API documentation: https://www.who.int/data/gho/info/gho-odata-api. WHO marks this GHO interface as legacy and announces migration at https://www.who.int/data/gho/legacy. The field adapter is isolated in `ETL/download_who.py`; incompatible WHO schema changes fail explicitly instead of importing mislabelled data.
+
+The reconstructed snapshot remains available for offline use. It contains 118 mappings and 226,139 distinct observations, reproducing the original 251,775 disease-linked records. These files are not fresh downloads. See `data/README.md` for provenance. The original offline commands remain:
+
+```bash
+python ETL/prepare_mdb.py --doid DOID:1612
+python ETL/import_mdb.py
+```
 
 ## PostgreSQL (existing relational database)
 
@@ -154,9 +229,16 @@ When MongoDB is on a different host or requires authentication, configure `MONGO
 
 ## Functionality and REST API
 
+- `/api/diseases/discover?q=asthma` — external disease matches and a definition preview
+- `POST /api/diseases/import` — body: `{"doid":"DOID:2841","include_medline":true}`; import reference information
+- `POST /api/diseases/{id}/import-statistics` — download WHO observations for saved mappings, or supply `{"indicator_code":"CODE"}` to link and download a reviewed selection
+- `/api/diseases/{id}/who-indicators?q=malaria` — search WHO's official indicator catalogue
 - `/api/diseases/top` — ten curated examples (not ranked by mortality)
 - `/api/diseases` — search, alphabetical browse, pagination and filter
 - `/api/diseases/{id}` — disease details using relational joins
+- `PATCH /api/diseases/{id}` — update local disease content and symptom/transmission links
+- `DELETE /api/diseases/{id}?doid=DOID:123` — delete the disease and linked records, or retry statistics cleanup
+- `DELETE /api/diseases/{id}/indicators/{indicator_code}` — remove one disease's WHO indicator and observations, or retry its cleanup
 - `/api/diseases/coverage?doid=DOID:12365` — batched MongoDB summary
 - `/api/diseases/{id}/metadata` — MongoDB observation counts, indicators, regions/locations, years
 - `/api/diseases/{id}/statistics` — filtered WHO measurements (indicator, scope, place, year)

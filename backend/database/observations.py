@@ -41,6 +41,23 @@ def _valid(doid, **kwargs):
             **{k: v for k, v in kwargs.items() if v is not None}}
 
 
+def _source_match(col, doids):
+    """Prefer a live WHO indicator over its dimension-poor legacy snapshot.
+
+    Preserve legacy documents for recovery, but do not count them together with
+    newly downloaded rows for the same disease and indicator.
+    """
+    doids = [doids] if isinstance(doids, str) else doids
+    query = {"doid": {"$in": doids}}
+    pairs = list(col.aggregate([
+        {"$match": {**query, "source_provider": "WHO_GHO"}},
+        {"$group": {"_id": {"doid": "$doid", "indicator_code": "$indicator_code"}}},
+    ]))
+    if pairs:
+        query["$or"] = [{"source_provider": "WHO_GHO"}, {"$nor": [row["_id"] for row in pairs]}]
+    return query
+
+
 def _clean(value):
     if isinstance(value, float) and not math.isfinite(value):
         return None
@@ -58,7 +75,7 @@ def get_coverage(doids: list[str]) -> dict:
         if col is None:
             return {"available": False, "message": OFFLINE, "items": {}}
         rows = list(col.aggregate([
-            {"$match": {"doid": {"$in": doids}, "value": VALID_VALUE}},
+            {"$match": {**_source_match(col, doids), "value": VALID_VALUE}},
             {"$group": {
                 "_id": "$doid", "observations": {"$sum": 1},
                 "first_year": {"$min": "$year"}, "last_year": {"$max": "$year"},
@@ -81,9 +98,10 @@ def get_metadata(doid: str) -> dict:
     with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE, "has_data": False}
-        raw_count = col.count_documents({"doid": doid})
+        query = _source_match(col, doid)
+        raw_count = col.count_documents(query)
         rows = list(col.aggregate([
-            {"$match": _valid(doid)},
+            {"$match": {**query, "value": VALID_VALUE}},
             {"$group": {
                 "_id": "$doid", "valid_count": {"$sum": 1},
                 "first_year": {"$min": "$year"}, "last_year": {"$max": "$year"},
@@ -151,8 +169,9 @@ def get_statistics(doid: str, *, indicator_code=None, location_type=None,
     with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE, "items": []}
-        query = _valid(doid, indicator_code=indicator_code,
-                       location_type=location_type, location=location, year=year)
+        query = {**_valid(doid, indicator_code=indicator_code,
+                         location_type=location_type, location=location, year=year),
+                 **_source_match(col, doid)}
         rows = list(col.aggregate(_measurement_pipeline(query, limit=limit), allowDiskUse=True))
     return {"available": True, "items": _clean(rows),
             "message": "Units and populations differ by indicator. Repeated measurement keys have no selected value."}
@@ -169,6 +188,7 @@ def get_trends(doid: str, *, indicator_code: str, location_type: str,
     with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE, "points": []}
+        query.update(_source_match(col, doid))
         rows = list(col.aggregate(_measurement_pipeline(query, ascending=True), allowDiskUse=True))
     return {"available": True, "indicator_code": indicator_code,
             "location_type": location_type, "location": location, "points": _clean(rows),
@@ -180,10 +200,11 @@ def get_quality(doid: str) -> dict:
     with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE}
-        total = col.count_documents({"doid": doid})
-        valid = col.count_documents(_valid(doid))
+        query = _source_match(col, doid)
+        total = col.count_documents(query)
+        valid = col.count_documents({**query, "value": VALID_VALUE})
         result = list(col.aggregate([
-            {"$match": {"doid": doid}},
+            {"$match": query},
             {"$group": {"_id": {"indicator_code": "$indicator_code",
                 "location_type": "$location_type", "location": "$location", "year": "$year"},
                 "count": {"$sum": 1}}},
@@ -204,7 +225,8 @@ def get_observations(doid: str, *, indicator_code=None, location=None, year=None
     with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE, "items": []}
-        query = _valid(doid, indicator_code=indicator_code, location=location, year=year)
+        query = {**_valid(doid, indicator_code=indicator_code, location=location, year=year),
+                 **_source_match(col, doid)}
         rows = list(col.find(query, {"_id": 0}).sort([
             ("year", -1), ("indicator_code", 1), ("location", 1)]).limit(limit))
     return {"available": True, "items": _clean(rows),

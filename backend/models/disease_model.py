@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, ForeignKey, UniqueConstraint
+from sqlalchemy import Boolean, Column, Integer, String, Text, ForeignKey, UniqueConstraint
 from database.db import Base
 
 class Disease(Base):
@@ -71,6 +71,15 @@ class DiseaseIndicator(Base):
     indicator_id = Column(Integer, ForeignKey("who_indicators.indicator_id", ondelete="CASCADE"), primary_key=True)
     relationship = Column(String(100))
     relationship_type = Column(String(50))
+
+
+class DiseaseIndicatorExclusion(Base):
+    """Remember a local removal even when the original CSV still maps it."""
+    __tablename__ = "disease_indicator_exclusions"
+
+    disease_id = Column(Integer, ForeignKey("diseases.disease_id", ondelete="CASCADE"), primary_key=True)
+    indicator_code = Column(String(255), primary_key=True)
+    cleanup_pending = Column(Boolean, nullable=False, default=False)
 
 
 class Location(Base):

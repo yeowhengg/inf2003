@@ -1,0 +1,119 @@
+doid,disease_name,indicator_code,indicator_name,relationship,relationship_type
+DOID:0050598,extrapulmonary tuberculosis,TB_c_new_snep_tsr,Treatment success rate for new pulmonary smear-negative and extrapulmonary tuberculosis cases,treatment,supporting_measure
+DOID:0050741,alcohol dependence,SA_0000001461,"Alcohol dependence (15+ ), 12-month prevalence (%) with 95%CI",prevalence,disease_measure
+DOID:0050741,alcohol dependence,SA_0000001468,"Treatment admissions (inpatient), alcohol dependence, per 100,000",treatment,supporting_measure
+DOID:0050741,alcohol dependence,SA_0000001744,"Alcohol, regional prevalence of alcohol dependence (%)",prevalence,disease_measure
+DOID:0080600,COVID-19,PRISON_D3_DEATHS_COVID_MRATE,In-prison COVID-19 mortality rate (per 100 000 incarcerated persons per year),mortality,disease_measure
+DOID:0080600,COVID-19,PRISON_D4_COVID_TOT,In-prison COVID-19 diagnosis (number of diagnoses),diagnosis,disease_measure
+DOID:10113,trypanosomiasis,NTD_4,Number of new reported cases of human African trypanosomiasis (T.b. gambiense),cases,disease_measure
+DOID:10113,trypanosomiasis,NTD_5,Number of new reported cases of human African trypanosomiasis (T.b. rhodesiense),cases,disease_measure
+DOID:1024,leprosy,NTD_LEPR3,Leprosy - Number of cases registered for treatment,treatment,supporting_measure
+DOID:1024,leprosy,NTD_LEPR7,Leprosy - New leprosy cases with G2D rate per 1 000 000 population,cases,disease_measure
+DOID:1024,leprosy,NTD_LEPR8,Leprosy - Number of new leprosy cases among children (less than 15 years of age),cases,disease_measure
+DOID:10264,mumps,WHS3_53,Mumps - number of reported cases,cases,disease_measure
+DOID:10371,yaws,NTD_YAWSNUM,Number of cases of yaws reported,cases,disease_measure
+DOID:10371,yaws,NTD_YAWSNUM_CONF,Number of confirmed yaws cases reported,cases,disease_measure
+DOID:10371,yaws,NTD_YAWSNUM_SUSP,Number of suspected yaws cases reported,cases,disease_measure
+DOID:10763,hypertension,NCD_HYP_CONTROL_A,"Hypertension effective treatment coverage (controlled hypertension )among adults aged 30-79, age-standardized (%)",treatment,supporting_measure
+DOID:10763,hypertension,NCD_HYP_TREATMENT_A,"Hypertension treatment coverage among adults aged 30-79 with hypertension, age-standardized (%)",treatment,supporting_measure
+DOID:10763,hypertension,NCD_HYP_TREATMENT_C,"Hypertension treatment coverage among adults aged 30-79 with hypertension, crude (%)",treatment,supporting_measure
+DOID:10844,Japanese encephalitis,WHS3_42,Japanese encephalitis - number of reported cases,cases,disease_measure
+DOID:1116,pertussis,VACCINECOVERAGE_DTP1,Diphtheria tetanus toxoid and pertussis first-dose (DTP1) immunization coverage among 1-year-olds (%) (WUENIC),coverage,supporting_measure
+DOID:1116,pertussis,WHS3_43,Pertussis - number of reported cases,cases,disease_measure
+DOID:1116,pertussis,WHS4_100,Diphtheria tetanus toxoid and pertussis third-dose?? (DTP3) immunization coverage among 1-year-olds (%) (WUENIC),coverage,supporting_measure
+DOID:11260,rabies,NTD_RAB2,Reported number of human rabies deaths,mortality,disease_measure
+DOID:11263,chlamydia,STI_CHLAMYDIA_CASES_NUM,Reported cases of chlamydia (number),cases,disease_measure
+DOID:11263,chlamydia,STI_CHLAMYDIA_INCIDENCE_PER1000,Incident cases of chlamydia in individuals (per 1000),incidence,disease_measure
+DOID:11263,chlamydia,STI_CHLAMYDIA_INCIDENTCASES,Incident cases of chlamydia in individuals (in thousands),incidence,disease_measure
+DOID:11265,trachoma,NTD_7,"Population in areas that warrant treatment with antibiotics, facial cleanliness and environmental improvement for elimination of trachoma as a public health problem",treatment,supporting_measure
+DOID:11265,trachoma,NTD_8,Number of people who received treatment with antibiotics for trachoma,treatment,supporting_measure
+DOID:11338,tetanus,VACCINECOVERAGE_DTP1,Diphtheria tetanus toxoid and pertussis first-dose (DTP1) immunization coverage among 1-year-olds (%) (WUENIC),coverage,supporting_measure
+DOID:11338,tetanus,WHS3_46,Total tetanus - number of reported cases,cases,disease_measure
+DOID:11338,tetanus,WHS3_56,Neonatal tetanus - number of reported cases,cases,disease_measure
+DOID:114,heart disease,SA_0000001425,"Age-standardized DALYs, ischaemic heart disease, per 100,000",DALYs,disease_measure
+DOID:114,heart disease,SA_0000001444,"Age-standardized death rates, ischaemic heart disease, per 100,000",mortality,disease_measure
+DOID:11405,diphtheria,VACCINECOVERAGE_DTP1,Diphtheria tetanus toxoid and pertussis first-dose (DTP1) immunization coverage among 1-year-olds (%) (WUENIC),coverage,supporting_measure
+DOID:11405,diphtheria,WHS3_41,Diphtheria - number of reported cases,cases,disease_measure
+DOID:11405,diphtheria,WHS4_100,Diphtheria tetanus toxoid and pertussis third-dose?? (DTP3) immunization coverage among 1-year-olds (%) (WUENIC),coverage,supporting_measure
+DOID:11678,onchocerciasis,NTD_ONCTREAT,Reported number of individuals treated for onchocerciasis,treatment,supporting_measure
+DOID:12365,malaria,MALARIA002,Estimated number of malaria cases,cases,disease_measure
+DOID:12365,malaria,MALARIA_EST_CASES,Estimated number of malaria cases,cases,disease_measure
+DOID:12365,malaria,MALARIA_EST_MORTALITY,Estimated malaria mortality rate (per 100 000 population),mortality,disease_measure
+DOID:14418,dracunculiasis,NTD_3,Annual incidence of dracunculiasis cases,incidence,disease_measure
+DOID:14418,dracunculiasis,NTD_DRACASES,Dracunculiasis cases,cases,disease_measure
+DOID:1498,cholera,CHOLERA_0000000001,Number of reported cases of cholera,cases,disease_measure
+DOID:1498,cholera,CHOLERA_0000000002,Number of reported deaths from cholera,mortality,disease_measure
+DOID:1498,cholera,WHS3_40,Cholera - number of reported cases,cases,disease_measure
+DOID:1612,breast cancer,CANCERSURVIVAL_BREASTCANCER,"Cancer survival for those diagnosed with breast cancer, 5-year net survival (%)",diagnosis,disease_measure
+DOID:1612,breast cancer,SA_0000001419,"Age-standardized DALYs, breast cancer, per 100,000",DALYs,disease_measure
+DOID:1612,breast cancer,SA_0000001438,"Age-standardized death rates, breast cancer, per 100,000",mortality,disease_measure
+DOID:1883,hepatitis C,HEPATITIS_HCV_DIAGNOSED_NUM,Chronic hepatitis C (HCV) infected persons diagnosed (number),diagnosis,disease_measure
+DOID:1883,hepatitis C,HEPATITIS_HCV_DIAGNOSIS_PERINFECTED_CRD_PER100,"Chronic hepatitis C (HCV) diagnosis coverage as percentage of total HCV infected, including cured (%)",diagnosis,disease_measure
+DOID:1883,hepatitis C,HEPATITIS_HCV_TREATMENT_CUM_PERINFECTED_CRD_PER100,"Chronic hepatitis C (HCV) cumulative treatment rate as percentage of total infected, including cured ??(%)",treatment,supporting_measure
+DOID:1947,trichomoniasis,STI_TRICHOMONIASIS_INCIDENCE_PER1000,Incident cases of trichomoniasis in individuals (per 1000),incidence,disease_measure
+DOID:1947,trichomoniasis,STI_TRICHOMONIASIS_INCIDENTCASES,Incident cases of trichomoniasis in individuals (in thousands),incidence,disease_measure
+DOID:1947,trichomoniasis,STI_TRICHOMONIASIS_PREVALENCE_PER100,Prevalence of trichomoniasis in individuals (%),prevalence,disease_measure
+DOID:2043,hepatitis B,HEPATITIS_HBV_DIAGNOSED_NUM,Chronic hepatitis B (HBV) infected persons diagnosed (number),diagnosis,disease_measure
+DOID:2043,hepatitis B,HEPATITIS_HBV_DIAGNOSIS_PERINFECTED_PER100,Chronic hepatitis B (HBV) diagnosis coverage as a percentage of infected (%),diagnosis,disease_measure
+DOID:2043,hepatitis B,HEPATITIS_HBV_TREATMENT_PERINFECTED_PER100,Chronic hepatitis B (HBV) treatment rate as percentage of total infected (%),treatment,supporting_measure
+DOID:2297,leptospirosis,LEPTO_DALY,Disability-adjusted life years (DALYs) due to leptospirosis,DALYs,disease_measure
+DOID:2297,leptospirosis,LEPTO_DALY100K,Disability-adjusted life years (DALYs) (per 100 000 population) due to leptospirosis,DALYs,disease_measure
+DOID:2297,leptospirosis,LEPTO_MORTALITY,Estimated leptospirosis deaths (per 100 000 population),mortality,disease_measure
+DOID:252,alcoholic psychosis,SA_0000001463,"Alcoholic psychosis, incidence, per 100,000",incidence,disease_measure
+DOID:252,alcoholic psychosis,SA_0000001469,"Treatment admissions (inpatient), alcoholic psychosis, per 100,000",treatment,supporting_measure
+DOID:3482,plague,WHS3_52,Plague - number of reported cases,cases,disease_measure
+DOID:3571,liver cancer,SA_0000001426,"Age-standardized DALYs, liver cancer, per 100,000",DALYs,disease_measure
+DOID:3571,liver cancer,SA_0000001445,"Age-standardized death rates, liver cancer, per 100,000",mortality,disease_measure
+DOID:399,tuberculosis,TB_c_new_snep_tsr,Treatment success rate for new pulmonary smear-negative and extrapulmonary tuberculosis cases,treatment,supporting_measure
+DOID:399,tuberculosis,TB_c_tbhiv_tsr,Treatment success rate: HIV-positive TB cases,treatment,supporting_measure
+DOID:399,tuberculosis,TB_c_xdr_tsr,Treatment success rate: XDR-TB cases,treatment,supporting_measure
+DOID:409,liver disease,SA_0000001456,"Age-standardized death rates (15+ years), alcoholic liver disease, per 100,000",mortality,disease_measure
+DOID:4166,syphilis,CaseCS,"Congenital syphilis number of cases, reported",cases,disease_measure
+DOID:4166,syphilis,PerctreatedANC,"Antenatal care attendees positive for syphilis who received treatment (%), reported",treatment,supporting_measure
+DOID:4166,syphilis,STI_SYPHILIS_CASES_NUM,Reported cases of syphilis (number),cases,disease_measure
+DOID:4362,cervical cancer,NCD_CCS_cervicalcancermethod,Most widely used screening method in national cervical cancer screening program,screening,supporting_measure
+DOID:4362,cervical cancer,NCD_CCS_cervicalcancerpgmcvg,Coverage of national cervical cancer screening program (%),screening,supporting_measure
+DOID:4362,cervical cancer,NCD_CXCA_SCREENED_WITHIN_TIMEPERIOD,Prevalence of cervical cancer screening  among women aged 30-49 years (%),prevalence,disease_measure
+DOID:4953,poliomyelitis,VACCINEPREVENTABLE_WILDPOLIO,Number of reported cases of poliomyelitis by wild poliovirus (WPV),cases,disease_measure
+DOID:4953,poliomyelitis,WHS3_49,Poliomyelitis - number of reported cases,cases,disease_measure
+DOID:5082,liver cirrhosis,SA_0000001446,"Age-standardized death rates, liver cirrhosis, per 100,000",mortality,disease_measure
+DOID:5082,liver cirrhosis,SA_0000001457,"Liver cirrhosis, age-standardized death rates (15+), per 100,000 population",mortality,disease_measure
+DOID:5082,liver cirrhosis,SA_0000001457_AA,"Liver cirrhosis, alcohol-attributable, age-standardized death rates, per 100,000 population",mortality,disease_measure
+DOID:6713,cerebrovascular disease,SA_0000001689,"Age-standardized DALYs, cerebrovascular disease, per 100,000",DALYs,disease_measure
+DOID:6713,cerebrovascular disease,SA_0000001690,"Age-standardized death rates, cerebrovascular disease, per 100,000",mortality,disease_measure
+DOID:7551,gonorrhea,STI_GONORRHEA_CASES_NUM,Reported cases of gonorrhea (number),cases,disease_measure
+DOID:7551,gonorrhea,STI_GONORRHOEA_INCIDENTCASES,Incident cases of gonorrhoea in individuals (in thousands),incidence,disease_measure
+DOID:83,cataract,CATARACTSURGICAL,Cataract surgical coverage of adults aged 50 and over (%),coverage,supporting_measure
+DOID:83,cataract,CATARACTSURGICALEFFECTIVE,Effective cataract surgical coverage of adults aged 50 and over (%),coverage,supporting_measure
+DOID:8469,influenza,WHS3_51,H5N1 influenza - number of reported cases,cases,disease_measure
+DOID:8557,oropharynx cancer,SA_0000001429,"Age-standardized DALYs, mouth and oropharynx cancer, per 100,000",DALYs,disease_measure
+DOID:8557,oropharynx cancer,SA_0000001448,"Age-standardized death rates, mouth and oropharynx cancer, per 100,000",mortality,disease_measure
+DOID:8618,oral cavity cancer,ORAL_HEALTH_CANCER_LIPORALCAVITY_100K,Incidence rate of lip and oral cavity cancer (per 100 000 population),incidence,disease_measure
+DOID:8618,oral cavity cancer,ORAL_HEALTH_CANCER_LIPORALCAVITY_NEWCASE_NUMBER,Number of new cases of lip and oral cavity cancer,cases,disease_measure
+DOID:8622,measles,WHS2_168,Distribution of causes of death among children aged <5 years (%) - Measles,mortality,disease_measure
+DOID:8622,measles,WHS3_62,Measles - number of reported cases,cases,disease_measure
+DOID:8622,measles,mslv,Measles immunization coverage among one-year-olds (%),coverage,supporting_measure
+DOID:8781,rubella,WHS3_55,Congenital Rubella Syndrome - number of reported cases,cases,disease_measure
+DOID:8781,rubella,WHS3_57,Rubella - number of reported cases,cases,disease_measure
+DOID:9065,leishmaniasis,NTD_LEISHCNUM,Number of cases of cutaneous leishmaniasis reported,cases,disease_measure
+DOID:9065,leishmaniasis,NTD_LEISHCNUM_IM,Number of imported cases of cutaneous leishmaniasis reported,cases,disease_measure
+DOID:9065,leishmaniasis,NTD_LEISHVNUM,Number of cases of visceral leishmaniasis reported,cases,disease_measure
+DOID:9111,cutaneous leishmaniasis,NTD_LEISHCNUM,Number of cases of cutaneous leishmaniasis reported,cases,disease_measure
+DOID:9111,cutaneous leishmaniasis,NTD_LEISHCNUM_IM,Number of imported cases of cutaneous leishmaniasis reported,cases,disease_measure
+DOID:9146,visceral leishmaniasis,NTD_LEISHVNUM,Number of cases of visceral leishmaniasis reported,cases,disease_measure
+DOID:9146,visceral leishmaniasis,NTD_LEISHVNUM_IM,Number of imported cases of visceral leishmaniasis reported,cases,disease_measure
+DOID:9351,diabetes mellitus,PRISON_D4_DIABETES_DIAG_TOT,In-prison diabetes mellitus diagnosis (number of diagnoses),diagnosis,disease_measure
+DOID:9351,diabetes mellitus,SA_0000001421,"Age-standardized DALYs, diabetes mellitus, per 100,000",DALYs,disease_measure
+DOID:9351,diabetes mellitus,SA_0000001440,"Age-standardized death rates, diabetes mellitus, per 100,000",mortality,disease_measure
+DOID:9471,meningitis,MENING_1,Number of suspected meningitis deaths reported,mortality,disease_measure
+DOID:9471,meningitis,MENING_2,Number of suspected meningitis cases reported,cases,disease_measure
+DOID:9471,meningitis,WHS3_47,Meningitis - number of reported cases,cases,disease_measure
+DOID:9588,encephalitis,WHS3_42,Japanese encephalitis - number of reported cases,cases,disease_measure
+DOID:9682,yellow fever,VACCINECOVERAGE_YFV,Yellow fever vaccine (YFV) immunization coverage among 1-year olds (%),vaccination coverage,supporting_measure
+DOID:9682,yellow fever,WHS3_50,Yellow fever - number of reported cases,cases,disease_measure
+DOID:9856,congenital syphilis,CaseCS,"Congenital syphilis number of cases, reported",cases,disease_measure
+DOID:9970,obesity,EQ_OVERWEIGHTADULT,Prevalence of overweight and obesity,prevalence,disease_measure
+DOID:9970,obesity,NCD_BMI_PLUS2A,"Prevalence of obesity among children and adolescents, BMI > +2 standard deviations above the median (age-standardized estimate) (%)",prevalence,disease_measure
+DOID:9970,obesity,obesewm,"Obesity prevalence in non-pregnant women aged 15-49 years, BMI >= 30 (%)",prevalence,disease_measure
+DOID:9974,drug dependence,RSUD_35,Sector for inpatient treatment of drug dependence,treatment,supporting_measure
+DOID:9974,drug dependence,RSUD_36,Sector for outpatient treatment of drug dependence,treatment,supporting_measure
