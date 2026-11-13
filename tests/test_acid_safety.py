@@ -35,7 +35,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(result["cleanup_pending"])
         self.db.close()
         self.db = sessionmaker(bind=self.engine, autoflush=False)()
-        progress(f"Deletion reported cleanup_pending={result['cleanup_pending']}; opened a fresh SQL session.")
+        progress(
+            f"Deletion reported cleanup_pending={result['cleanup_pending']}; opened a fresh SQL session."
+        )
 
     def test_failure_survives_a_new_session_blocks_reimport_and_can_be_retried(self):
         self.fail_cleanup()
@@ -45,13 +47,17 @@ class RecoveryTests(unittest.TestCase):
             pending,
             [{"disease_id": self.id, "doid": "DOID:100"}],
         )
-        progress(f"Verified fresh-session state: disease absent, pending_cleanup_records={len(pending)}.")
+        progress(
+            f"Verified fresh-session state: disease absent, pending_cleanup_records={len(pending)}."
+        )
         with patch.object(importer, "get_disease") as lookup:
             with self.assertRaises(HTTPException) as caught:
                 importer.import_disease(self.db, "DOID:100", include_medline=False)
             self.assertEqual(caught.exception.status_code, 409)
             lookup.assert_not_called()
-            progress(f"Verified reimport blocked: HTTP {caught.exception.status_code}; external lookups={lookup.call_count}.")
+            progress(
+                f"Verified reimport blocked: HTTP {caught.exception.status_code}; external lookups={lookup.call_count}."
+            )
         progress("Restoring MongoDB availability and retrying cleanup...")
         self.mongo.fail_delete = False
         result = data.delete_disease(self.id, "DOID:100", self.db)
@@ -61,7 +67,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(
             data.delete_disease(self.id, "DOID:100", self.db)["observations_deleted"], 0
         )
-        progress(f"Verified retry: deleted_records={result['observations_deleted']}, cleanup_pending={result['cleanup_pending']}; another retry removed nothing.")
+        progress(
+            f"Verified retry: deleted_records={result['observations_deleted']}, cleanup_pending={result['cleanup_pending']}; another retry removed nothing."
+        )
 
     def test_failed_sql_delete_rolls_back_the_marker_too(self):
         progress("ATOMICITY: forcing SQL deletion to fail...")
@@ -71,7 +79,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertIsNotNone(self.db.get(m.Disease, self.id))
         self.assertIsNone(self.db.get(m.PendingDiseaseCleanup, "DOID:100"))
         self.assertEqual(self.mongo.delete_calls, [])
-        progress(f"Verified rollback: original disease retained, no cleanup marker, MongoDB deletes={len(self.mongo.delete_calls)}.")
+        progress(
+            f"Verified rollback: original disease retained, no cleanup marker, MongoDB deletes={len(self.mongo.delete_calls)}."
+        )
 
     def test_failed_completion_commit_keeps_a_retryable_marker(self):
         progress("Simulating a failure while saving cleanup completion...")
@@ -91,14 +101,20 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(
             self.db.get(m.PendingDiseaseCleanup, "DOID:100").cleanup_pending
         )
-        progress(f"Verified recovery state: cleanup_pending={result['cleanup_pending']} after the failed completion save.")
+        progress(
+            f"Verified recovery state: cleanup_pending={result['cleanup_pending']} after the failed completion save."
+        )
         result = data.delete_disease(self.id, "DOID:100", self.db)
         self.assertEqual(result["observations_deleted"], 0)
         self.assertFalse(result["cleanup_pending"])
-        progress(f"Verified retry: deleted_records={result['observations_deleted']}, cleanup_pending={result['cleanup_pending']}.")
+        progress(
+            f"Verified retry: deleted_records={result['observations_deleted']}, cleanup_pending={result['cleanup_pending']}."
+        )
 
     def test_reimport_after_completion_cannot_be_deleted_by_an_old_retry(self):
-        progress("Deleting and reimporting the same DOID, then attempting an old deletion retry...")
+        progress(
+            "Deleting and reimporting the same DOID, then attempting an old deletion retry..."
+        )
         data.delete_disease(self.id, "DOID:100", self.db)
         record = {
             "doid": "DOID:100",
@@ -114,7 +130,9 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             data.delete_disease(self.id, "DOID:100", self.db)
         self.assertIn({"doid": "DOID:100", "value": 99}, self.mongo.records)
-        progress(f"Verified old retry rejected; new disease_id={result['disease_id']} and its new observation were preserved.")
+        progress(
+            f"Verified old retry rejected; new disease_id={result['disease_id']} and its new observation were preserved."
+        )
 
     def test_unknown_delete_cannot_remove_arbitrary_observations(self):
         progress("Attempting deletion for an unknown disease...")
@@ -122,7 +140,9 @@ class RecoveryTests(unittest.TestCase):
             data.delete_disease(9999, "DOID:9999", self.db)
         self.assertEqual(caught.exception.status_code, 404)
         self.assertEqual(self.mongo.delete_calls, [])
-        progress(f"Verified rejection: HTTP {caught.exception.status_code}, MongoDB deletes={len(self.mongo.delete_calls)}.")
+        progress(
+            f"Verified rejection: HTTP {caught.exception.status_code}, MongoDB deletes={len(self.mongo.delete_calls)}."
+        )
 
     def test_another_completed_cleanup_is_not_repeated_after_sql_commit(self):
         progress("Simulating another cleanup finishing between the SQL steps...")
@@ -143,7 +163,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(result["cleanup_pending"])
         self.assertEqual(result["observations_deleted"], 0)
         self.assertEqual(len(self.mongo.delete_calls), 1)
-        progress(f"Verified no repeated cleanup: total delete calls={len(self.mongo.delete_calls)}, this retry deleted={result['observations_deleted']}.")
+        progress(
+            f"Verified no repeated cleanup: total delete calls={len(self.mongo.delete_calls)}, this retry deleted={result['observations_deleted']}."
+        )
 
     def test_import_rechecks_links_after_sql_commit_before_mongo_writes(self):
         progress("Simulating an indicator being removed between import steps...")
@@ -170,7 +192,9 @@ class RecoveryTests(unittest.TestCase):
                 data.import_statistics(self.id, self.db)
             self.assertEqual(caught.exception.status_code, 409)
             write.assert_not_called()
-            progress(f"Verified import stopped: HTTP {caught.exception.status_code}, observation writes={write.call_count}.")
+            progress(
+                f"Verified import stopped: HTTP {caught.exception.status_code}, observation writes={write.call_count}."
+            )
 
 
 class TransactionTests(unittest.TestCase):
@@ -184,10 +208,14 @@ class TransactionTests(unittest.TestCase):
                 dependency.throw(ValueError("Unexpected application error"))
         session.rollback.assert_called_once()
         session.close.assert_called_once()
-        progress(f"Verified cleanup calls: rollback={session.rollback.call_count}, close={session.close.call_count}.")
+        progress(
+            f"Verified cleanup calls: rollback={session.rollback.call_count}, close={session.close.call_count}."
+        )
 
     def test_api_collection_requires_journalled_acknowledgement(self):
-        progress("Checking MongoDB write settings requested by the API (mocked client)...")
+        progress(
+            "Checking MongoDB write settings requested by the API (mocked client)..."
+        )
         with patch.dict(
             os.environ, {"MONGODB_URI": "mongodb://127.0.0.1:27017"}
         ), patch("pymongo.MongoClient") as factory:
@@ -200,10 +228,14 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(concern.document, {"w": "majority", "j": True})
             self.assertTrue(concern.acknowledged)
             self.assertEqual(factory.call_args.kwargs["timeoutMS"], 10000)
-            progress(f"Verified requested settings: {concern.document}, acknowledged={concern.acknowledged}, timeout_ms={factory.call_args.kwargs['timeoutMS']}.")
+            progress(
+                f"Verified requested settings: {concern.document}, acknowledged={concern.acknowledged}, timeout_ms={factory.call_args.kwargs['timeoutMS']}."
+            )
 
     def test_import_requires_journalled_acknowledgement(self):
-        progress("Checking write settings requested by the importer (recording collection)...")
+        progress(
+            "Checking write settings requested by the importer (recording collection)..."
+        )
         collection = Collection()
         import_mdb.import_observations(pd.DataFrame([ROW]), collection)
         self.assertEqual(
@@ -212,7 +244,10 @@ class TransactionTests(unittest.TestCase):
         progress(f"Verified importer settings: {collection.write_concern.document}.")
 
     def test_partial_live_import_can_be_retried_without_duplicate_ids(self):
-        progress("Importing 1,001 synthetic WHO rows and interrupting the second batch...")
+        progress(
+            "Importing 1,001 synthetic WHO rows and interrupting the second batch..."
+        )
+
         class InterruptedCollection(Collection):
             fail = True
 
@@ -231,13 +266,17 @@ class TransactionTests(unittest.TestCase):
         with self.assertRaises(ConnectionFailure):
             import_mdb.import_observations(frame, collection)
         self.assertEqual(len(collection.records), 1000)
-        progress(f"Verified interruption: stored_records={len(collection.records)}. Retrying the same input...")
+        progress(
+            f"Verified interruption: stored_records={len(collection.records)}. Retrying the same input..."
+        )
         collection.fail = False
         result = import_mdb.import_observations(frame, collection)
         self.assertEqual(result["inserted"], 1)
         self.assertEqual(len(collection.records), 1001)
         self.assertEqual(len({row["_id"] for row in collection.records}), 1001)
-        progress(f"Verified retry: new_records={result['inserted']}, total_records={len(collection.records)}, unique_ids={len({row['_id'] for row in collection.records})}.")
+        progress(
+            f"Verified retry: new_records={result['inserted']}, total_records={len(collection.records)}, unique_ids={len({row['_id'] for row in collection.records})}."
+        )
 
 
 if __name__ == "__main__":

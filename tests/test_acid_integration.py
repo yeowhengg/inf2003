@@ -55,17 +55,29 @@ class RealDatabaseTests(unittest.TestCase):
                 first.commit()
                 disease_id = disease.disease_id
                 first.rollback()
-                progress("PostgreSQL", f"Saved test disease {disease_id} with name='Original'.")
+                progress(
+                    "PostgreSQL",
+                    f"Saved test disease {disease_id} with name='Original'.",
+                )
                 data._locked_disease(first, disease_id)
                 second.execute(text("SET LOCAL lock_timeout = '100ms'"))
-                progress("PostgreSQL", "ISOLATION: connection A holds the lock; connection B tries the same record...")
+                progress(
+                    "PostgreSQL",
+                    "ISOLATION: connection A holds the lock; connection B tries the same record...",
+                )
                 with self.assertRaises(DBAPIError) as caught:
                     data._locked_disease(second, disease_id)
                 self.assertEqual(caught.exception.orig.pgcode, "55P03")
-                progress("PostgreSQL", f"Verified: connection B was blocked (SQLSTATE {caught.exception.orig.pgcode}).")
+                progress(
+                    "PostgreSQL",
+                    f"Verified: connection B was blocked (SQLSTATE {caught.exception.orig.pgcode}).",
+                )
                 second.rollback()
                 first.rollback()
-                progress("PostgreSQL", "ATOMICITY: changing the name and adding a symptom, then forcing the save to fail...")
+                progress(
+                    "PostgreSQL",
+                    "ATOMICITY: changing the name and adding a symptom, then forcing the save to fail...",
+                )
                 with patch.object(
                     second,
                     "commit",
@@ -86,20 +98,29 @@ class RealDatabaseTests(unittest.TestCase):
                 self.assertFalse(transaction_open)
                 self.assertEqual(restored_name, "Original")
                 self.assertEqual(symptom_count, 0)
-                progress("PostgreSQL", f"Verified rollback: name={restored_name!r}, symptoms={symptom_count}, transaction_open={transaction_open}.")
+                progress(
+                    "PostgreSQL",
+                    f"Verified rollback: name={restored_name!r}, symptoms={symptom_count}, transaction_open={transaction_open}.",
+                )
                 second.rollback()  # End the verification reads before the next edit.
                 first.expire_all()
                 self.assertEqual(first.get(m.Disease, disease_id).name, "Original")
                 self.assertEqual(first.query(m.Symptom).count(), 0)
                 first.rollback()
-                progress("PostgreSQL", "Saving name='Committed', then opening a new connection...")
+                progress(
+                    "PostgreSQL",
+                    "Saving name='Committed', then opening a new connection...",
+                )
                 data.update_disease(disease_id, UpdateDisease(name="Committed"), second)
             with Session() as reconnected:
                 saved_name = reconnected.get(m.Disease, disease_id).name
                 remaining_symptoms = reconnected.query(m.Symptom).count()
                 self.assertEqual(saved_name, "Committed")
                 self.assertEqual(remaining_symptoms, 0)
-                progress("PostgreSQL", f"Verified reconnect: name={saved_name!r}, unwanted_symptoms={remaining_symptoms}. This does not test a server crash.")
+                progress(
+                    "PostgreSQL",
+                    f"Verified reconnect: name={saved_name!r}, unwanted_symptoms={remaining_symptoms}. This does not test a server crash.",
+                )
         finally:
             with raw.begin() as connection:
                 connection.execute(DropSchema(schema, cascade=True))
@@ -131,27 +152,41 @@ class RealDatabaseTests(unittest.TestCase):
             ]
         )
         with patch.dict(os.environ, settings), observations._collection() as collection:
-            progress("MongoDB", "Connecting to disease_wiki_test using a temporary collection...")
+            progress(
+                "MongoDB",
+                "Connecting to disease_wiki_test using a temporary collection...",
+            )
             collection.database.client.admin.command("ping")
             progress("MongoDB", "Server responded to ping. Test data is synthetic.")
             try:
                 self.assertEqual(
                     collection.write_concern.document, {"w": "majority", "j": True}
                 )
-                progress("MongoDB", f"Verified requested write settings: {collection.write_concern.document}.")
+                progress(
+                    "MongoDB",
+                    f"Verified requested write settings: {collection.write_concern.document}.",
+                )
                 progress("MongoDB", "Inserting one observation with value=10...")
                 first = import_mdb.import_observations(frame, collection)
                 self.assertEqual(first["inserted"], 1)
-                progress("MongoDB", f"Verified insertion: new_records={first['inserted']}.")
+                progress(
+                    "MongoDB", f"Verified insertion: new_records={first['inserted']}."
+                )
                 frame["value"] = 12
-                progress("MongoDB", "Reimporting the same source observation with value=12...")
+                progress(
+                    "MongoDB",
+                    "Reimporting the same source observation with value=12...",
+                )
                 revised = import_mdb.import_observations(frame, collection)
                 count = collection.count_documents({})
                 value = collection.find_one({})["value"]
                 self.assertEqual(revised["inserted"], 0)
                 self.assertEqual(count, 1)
                 self.assertEqual(value, 12)
-                progress("MongoDB", f"Verified revision: stored_value={value}, stored_records={count}, new_records={revised['inserted']}.")
+                progress(
+                    "MongoDB",
+                    f"Verified revision: stored_value={value}, stored_records={count}, new_records={revised['inserted']}.",
+                )
                 deleted = collection.delete_many({"doid": "DOID:990001"}).deleted_count
                 self.assertEqual(deleted, 1)
                 progress("MongoDB", f"Verified deletion: deleted_records={deleted}.")
