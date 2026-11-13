@@ -1,7 +1,6 @@
 import pandas as pd
 import psycopg2
 
-
 CSV_FILE = "data/symptoms_clean.csv"
 
 DB_CONFIG = {
@@ -9,7 +8,7 @@ DB_CONFIG = {
     "database": "disease_wiki",
     "user": "postgres",
     "password": "password",
-    "port": 5432
+    "port": 5432,
 }
 
 
@@ -27,9 +26,8 @@ conn = psycopg2.connect(**DB_CONFIG)
 cur = conn.cursor()
 
 
- 
 # 1. Insert unique symptoms
- 
+
 
 for symptom in df["symptom"].dropna().unique():
 
@@ -39,13 +37,12 @@ for symptom in df["symptom"].dropna().unique():
         VALUES (%s)
         ON CONFLICT (name) DO NOTHING;
         """,
-        (symptom,)
+        (symptom,),
     )
 
 
- 
 # 2. Create disease ↔ symptom relationships
- 
+
 
 relationship_count = 0
 
@@ -68,10 +65,7 @@ for _, row in df.iterrows():
         ON CONFLICT (disease_id, symptom_id)
         DO NOTHING;
         """,
-        (
-            row["symptom"],
-            row["doid"]
-        )
+        (row["symptom"], row["doid"]),
     )
 
     relationship_count += 1
@@ -83,9 +77,8 @@ conn.commit()
 print("\nRelationships processed:", relationship_count)
 
 
- 
 # 3. Verify
- 
+
 
 cur.execute("SELECT COUNT(*) FROM symptoms")
 symptom_count = cur.fetchone()[0]

@@ -1,4 +1,5 @@
 """Check that the disease endpoint runs the shared ETL and saves SQL mappings."""
+
 from contextlib import contextmanager
 from pathlib import Path
 import sys
@@ -30,23 +31,48 @@ class WhoEndpointTests(unittest.TestCase):
         self.db.add(disease)
         self.db.commit()
         self.disease_id = disease.disease_id
-        self.frame = pd.DataFrame([{
-            "doid": "DOID:2841", "disease_name": "Old name", "indicator_code": "EXAMPLE",
-            "indicator_name": "Example cases", "relationship": "cases", "relationship_type": "disease_measure",
-            "location_type": "COUNTRY", "location": "SGP", "year": 2024, "value": 10,
-        }])
+        self.frame = pd.DataFrame(
+            [
+                {
+                    "doid": "DOID:2841",
+                    "disease_name": "Old name",
+                    "indicator_code": "EXAMPLE",
+                    "indicator_name": "Example cases",
+                    "relationship": "cases",
+                    "relationship_type": "disease_measure",
+                    "location_type": "COUNTRY",
+                    "location": "SGP",
+                    "year": 2024,
+                    "value": 10,
+                }
+            ]
+        )
         self.collection = Mock()
+        self.collection.with_options.return_value = self.collection
         self.collection.bulk_write.return_value = SimpleNamespace(upserted_count=1)
-        self.frame.attrs.update(source="WHO Global Health Observatory", downloaded=1, skipped=0)
+        self.frame.attrs.update(
+            source="WHO Global Health Observatory", downloaded=1, skipped=0
+        )
 
         @contextmanager
         def collection():
             yield self.collection
 
-        self.prepare = patch.object(data, "download_observations", return_value=self.frame)
+        self.prepare = patch.object(
+            data, "download_observations", return_value=self.frame
+        )
         self.lookup = self.prepare.start()
-        metadata = ["doid", "disease_name", "indicator_code", "indicator_name", "relationship", "relationship_type"]
-        self.mapping_patch = patch.object(data, "load_mappings", return_value=self.frame[metadata])
+        metadata = [
+            "doid",
+            "disease_name",
+            "indicator_code",
+            "indicator_name",
+            "relationship",
+            "relationship_type",
+        ]
+        self.mapping_patch = patch.object(
+            data, "load_mappings", return_value=self.frame[metadata]
+        )
         self.mappings = self.mapping_patch.start()
         self.mongo = patch.object(data, "_collection", collection)
         self.mongo.start()
@@ -94,13 +120,19 @@ class WhoEndpointTests(unittest.TestCase):
 
     def test_explicit_who_selection_saves_mapping_without_csv_and_can_be_reused(self):
         self.mappings.side_effect = FileNotFoundError()
-        result = data.import_statistics(self.disease_id, self.db, ImportStatistics(indicator_code="EXAMPLE"))
+        result = data.import_statistics(
+            self.disease_id, self.db, ImportStatistics(indicator_code="EXAMPLE")
+        )
         self.assertEqual(result["inserted"], 1)
         self.mappings.assert_not_called()
-        self.assertEqual(self.lookup.call_args.args[0].indicator_code.iloc[0], "EXAMPLE")
+        self.assertEqual(
+            self.lookup.call_args.args[0].indicator_code.iloc[0], "EXAMPLE"
+        )
         self.assertEqual(self.db.query(DiseaseIndicator).count(), 1)
         data.import_statistics(self.disease_id, self.db)
-        self.assertEqual(self.lookup.call_args.args[0].indicator_code.iloc[0], "EXAMPLE")
+        self.assertEqual(
+            self.lookup.call_args.args[0].indicator_code.iloc[0], "EXAMPLE"
+        )
 
     def test_invalid_who_measurement_does_not_save_links(self):
         self.frame["value"] = "invalid"
@@ -112,15 +144,35 @@ class WhoEndpointTests(unittest.TestCase):
 
     def test_download_to_database_flow_preserves_source_and_updates_on_retry(self):
         from test_who_etl import Collection
+
         self.collection = Collection()
-        source = {"Id": 77, "IndicatorCode": "EXAMPLE", "SpatialDimType": "COUNTRY",
-                  "SpatialDim": "SGP", "TimeDim": 2024, "NumericValue": 10,
-                  "Dim1Type": "SEX", "Dim1": "BTSX"}
+        source = {
+            "Id": 77,
+            "IndicatorCode": "EXAMPLE",
+            "SpatialDimType": "COUNTRY",
+            "SpatialDim": "SGP",
+            "TimeDim": 2024,
+            "NumericValue": 10,
+            "Dim1Type": "SEX",
+            "Dim1": "BTSX",
+        }
+
         def responses(value):
-            return [{"value": [{"IndicatorCode": "EXAMPLE", "IndicatorName": "Official label"}]},
-                    {"value": [{**source, "NumericValue": value}]}, {"value": []}]
-        with patch.object(data, "download_observations", who.download_observations), \
-                patch.object(who, "_request_json", side_effect=responses(10) + responses(12)):
+            return [
+                {
+                    "value": [
+                        {"IndicatorCode": "EXAMPLE", "IndicatorName": "Official label"}
+                    ]
+                },
+                {"value": [{**source, "NumericValue": value}]},
+                {"value": []},
+            ]
+
+        with patch.object(
+            data, "download_observations", who.download_observations
+        ), patch.object(
+            who, "_request_json", side_effect=responses(10) + responses(12)
+        ):
             first = data.import_statistics(self.disease_id, self.db)
             second = data.import_statistics(self.disease_id, self.db)
         self.assertEqual(first["inserted"], 1)
@@ -132,7 +184,9 @@ class WhoEndpointTests(unittest.TestCase):
         self.assertEqual(record["source_observation_id"], "77")
         self.assertEqual(record["who_Dim1"], "BTSX")
         self.assertTrue(record["downloaded_at"])
-        self.assertEqual(self.db.query(WhoIndicator).one().indicator_name, "Official label")
+        self.assertEqual(
+            self.db.query(WhoIndicator).one().indicator_name, "Official label"
+        )
         self.assertEqual(self.db.query(DiseaseIndicator).count(), 1)
 
     def test_unknown_disease_does_not_run_etl(self):

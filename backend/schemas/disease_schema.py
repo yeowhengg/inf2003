@@ -1,4 +1,11 @@
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from typing import Annotated
 
 
@@ -12,19 +19,24 @@ class ImportStatistics(BaseModel):
     indicator_code: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,254}$")
 
 
-#TODO: Add a new schema for the all tables in db. This will be used to validate incoming data and format outgoing data.
+# TODO: Add a new schema for the all tables in db. This will be used to validate incoming data and format outgoing data.
+
 
 # 1. Base model matches the actual columns in the 'diseases' table
 class DiseaseBase(BaseModel):
     doid: str
     name: str
 
+
 # 2. Used for POST requests (creating a new disease)
 class InsertDisease(DiseaseBase):
     pass
 
+
 # 3. Partial reference-page updates. DOID is the fixed cross-database identity.
-ReferenceName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+ReferenceName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+]
 
 
 class UpdateDisease(BaseModel):
@@ -43,7 +55,9 @@ class UpdateDisease(BaseModel):
     @classmethod
     def reject_null_identity_or_lists(cls, value):
         if value is None:
-            raise ValueError("Use a non-empty name, or an empty list to remove all links.")
+            raise ValueError(
+                "Use a non-empty name, or an empty list to remove all links."
+            )
         return value
 
     @field_validator("definition", "cause", "diagnosis", "treatment", "prevention")
@@ -57,15 +71,17 @@ class UpdateDisease(BaseModel):
             raise ValueError("Supply at least one field to update.")
         return self
 
+
 # 4. Standard response for success messages
 class ResponseMessage(BaseModel):
     disease_id: int
     name: str
     status_message: str
 
+
 # 5. Used for GET requests (returning data to the user)
 class DiseaseResponse(DiseaseBase):
     disease_id: int
-    
+
     class Config:
-        from_attributes = True # Allows Pydantic to read SQLAlchemy ORM objects
+        from_attributes = True  # Allows Pydantic to read SQLAlchemy ORM objects

@@ -2,6 +2,7 @@
 
 From the project root: python backend/main.py
 """
+
 from pathlib import Path
 import sys
 
@@ -16,7 +17,11 @@ from routers import data
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 
-app = FastAPI(title="Disease Wiki API", description="Disease information and WHO indicators", version="2.0.0")
+app = FastAPI(
+    title="Disease Wiki API",
+    description="Disease information and WHO indicators",
+    version="2.0.0",
+)
 app.include_router(data.router)
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 

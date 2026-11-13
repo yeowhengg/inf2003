@@ -30,10 +30,7 @@ LIMIT 100
 """
 
 response = requests.post(
-    SPARQL_URL,
-    data={"query": query},
-    headers={"Accept": "text/csv"},
-    timeout=120
+    SPARQL_URL, data={"query": query}, headers={"Accept": "text/csv"}, timeout=120
 )
 
 print("HTTP:", response.status_code)

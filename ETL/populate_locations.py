@@ -9,17 +9,13 @@ conn = psycopg2.connect(
     port=5432,
     database="disease_wiki",
     user="postgres",
-    password="password"
+    password="password",
 )
 
 df = pd.read_csv(CSV_FILE, keep_default_na=False)
 
 # Get unique location + location_type combinations
-locations = (
-    df[["location", "location_type"]]
-    .drop_duplicates()
-    .dropna()
-)
+locations = df[["location", "location_type"]].drop_duplicates().dropna()
 
 print(f"Found {len(locations)} unique locations.")
 
@@ -33,13 +29,7 @@ DO NOTHING;
 """
 
 for _, row in locations.iterrows():
-    cur.execute(
-        insert_sql,
-        (
-            row["location"],
-            row["location_type"]
-        )
-    )
+    cur.execute(insert_sql, (row["location"], row["location_type"]))
 
 conn.commit()
 

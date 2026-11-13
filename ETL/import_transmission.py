@@ -1,7 +1,6 @@
 import pandas as pd
 import psycopg2
 
-
 CSV_FILE = "data/transmission_clean.csv"
 
 DB_CONFIG = {
@@ -9,7 +8,7 @@ DB_CONFIG = {
     "database": "disease_wiki",
     "user": "postgres",
     "password": "password",
-    "port": 5432
+    "port": 5432,
 }
 
 
@@ -27,9 +26,8 @@ conn = psycopg2.connect(**DB_CONFIG)
 cur = conn.cursor()
 
 
- 
 # 1. Insert unique transmission methods
- 
+
 
 for transmission in df["transmission"].dropna().unique():
 
@@ -41,13 +39,12 @@ for transmission in df["transmission"].dropna().unique():
         VALUES (%s)
         ON CONFLICT (name) DO NOTHING;
         """,
-        (transmission,)
+        (transmission,),
     )
 
 
- 
 # 2. Create disease ↔ transmission relationships
- 
+
 
 relationship_count = 0
 
@@ -70,10 +67,7 @@ for _, row in df.iterrows():
         ON CONFLICT (disease_id, transmission_id)
         DO NOTHING;
         """,
-        (
-            row["transmission"],
-            row["doid"]
-        )
+        (row["transmission"], row["doid"]),
     )
 
     relationship_count += 1
@@ -85,9 +79,8 @@ conn.commit()
 print("\nRelationships processed:", relationship_count)
 
 
- 
 # 3. Verify
- 
+
 
 cur.execute("""
     SELECT COUNT(*)

@@ -75,9 +75,47 @@ function diseaseRow(d, position = null) {
   return node;
 }
 
+async function showPendingCleanup(ticket) {
+  const section = el('section');
+  main.append(section);
+  try {
+    const data = await request('/pending-cleanup');
+    if (ticket !== navigationId) return;
+    if (!data.items.length) { section.remove(); return; }
+    add(section, el('h2', '', 'Pending statistics cleanup'));
+    const list = el('div');
+    section.append(list);
+    data.items.forEach(item => {
+      const row = el('div');
+      const status = el('p', 'small', `${item.doid}: the disease was deleted, but its statistics still need cleanup.`);
+      const retry = el('button', 'outline-button', 'Retry statistics cleanup');
+      retry.type = 'button';
+      add(row, status, retry);
+      list.append(row);
+      retry.onclick = async () => {
+        retry.disabled = true;
+        try {
+          const result = await request(`/${item.disease_id}?${new URLSearchParams({ doid: item.doid })}`, { method: 'DELETE' });
+          if (ticket !== navigationId) return;
+          status.textContent = result.message;
+          if (!result.cleanup_pending) {
+            row.remove();
+            if (!list.children.length) section.remove();
+          }
+        } catch (error) {
+          if (ticket === navigationId) status.textContent = error.message;
+        } finally { retry.disabled = false; }
+      };
+    });
+  } catch (error) {
+    if (ticket === navigationId) section.append(el('p', 'small error', `Unable to load pending cleanup: ${error.message}`));
+  }
+}
+
 async function showHome(ticket) {
   add(main, heading('A simple reference', 'Understand diseases, without the clutter.',
                     'Browse disease information and available WHO statistics. Search the catalogue to find and add more diseases.'));
+  showPendingCleanup(ticket);
   const section = el('section');
   const sectionHeader = el('div', 'section-header');
   add(sectionHeader, el('h2', '', '10 featured diseases'), link('Browse all diseases →', '#/browse', 'text-link'));
@@ -201,6 +239,7 @@ async function showBrowse(ticket, query) {
     page: Math.max(1, parseInt(params.get('page') || '1', 10) || 1),
   };
   main.append(heading('The complete index', 'All diseases', 'Search by name or browse alphabetically. Select a disease to see its complete reference page.'));
+  showPendingCleanup(ticket);
   const form = el('form', 'browse-form');
   const field = el('div', 'field grow');
   const label = el('label', '', 'Disease name');

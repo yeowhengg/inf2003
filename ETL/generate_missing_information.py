@@ -8,7 +8,7 @@ DB_CONFIG = {
     "database": "disease_wiki",
     "user": "postgres",
     "password": "password",
-    "port": 5432
+    "port": 5432,
 }
 
 df = pd.read_csv(CSV_FILE, keep_default_na=False)
@@ -69,14 +69,12 @@ for _, row in df.iterrows():
             row["diagnosis"],
             row["treatment"],
             row["prevention"],
-
             row["cause"],
             row["diagnosis"],
             row["treatment"],
             row["prevention"],
-
-            row["disease_name"]
-        )
+            row["disease_name"],
+        ),
     )
 
     processed += cur.rowcount

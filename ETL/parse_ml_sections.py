@@ -16,9 +16,8 @@ def clean_text(text):
     return text.strip()
 
 
- 
 # Identify every question/heading in the MedlinePlus text
- 
+
 
 def find_questions(summary):
 
@@ -44,48 +43,36 @@ def find_questions(summary):
         # Look backwards up to 250 characters
         search_start = max(0, match.start() - 250)
 
-        text_before_question = summary[search_start:match.start()]
+        text_before_question = summary[search_start : match.start()]
 
         # Find the LAST question starter before ?
         candidates = []
 
         for starter in starters:
             for m in re.finditer(
-                re.escape(starter),
-                text_before_question,
-                flags=re.IGNORECASE
+                re.escape(starter), text_before_question, flags=re.IGNORECASE
             ):
-                candidates.append(
-                    (m.start(), starter)
-                )
+                candidates.append((m.start(), starter))
 
         if not candidates:
             continue
 
         # Take the closest starter to the ?
-        relative_start, starter = max(
-            candidates,
-            key=lambda x: x[0]
-        )
+        relative_start, starter = max(candidates, key=lambda x: x[0])
 
         absolute_start = search_start + relative_start
 
-        question = clean_text(
-            summary[absolute_start:question_end]
-        )
+        question = clean_text(summary[absolute_start:question_end])
 
-        questions.append({
-            "question": question,
-            "start": absolute_start,
-            "end": question_end
-        })
+        questions.append(
+            {"question": question, "start": absolute_start, "end": question_end}
+        )
 
     return questions
 
 
- 
 # Determine which database field a question belongs to
- 
+
 
 def classify_question(question):
 
@@ -136,9 +123,8 @@ def classify_question(question):
     return None
 
 
- 
 # Extract all sections
- 
+
 
 def extract_sections(summary):
 
@@ -149,7 +135,7 @@ def extract_sections(summary):
         "cause": "",
         "diagnosis": "",
         "treatment": "",
-        "prevention": ""
+        "prevention": "",
     }
 
     if not summary:
@@ -178,9 +164,7 @@ def extract_sections(summary):
         else:
             end = len(summary)
 
-        content = clean_text(
-            summary[start:end]
-        )
+        content = clean_text(summary[start:end])
 
         if content and not fields[field]:
             fields[field] = content
@@ -188,9 +172,8 @@ def extract_sections(summary):
     return fields
 
 
- 
 # Main
- 
+
 
 print("=" * 70)
 print("MEDLINEPLUS SECTION PARSER")
@@ -213,15 +196,13 @@ for _, row in df.iterrows():
     record = {
         "disease_name": disease,
         "selected_topic": topic,
-
         "definition": sections["definition"],
         "cause": sections["cause"],
         "diagnosis": sections["diagnosis"],
         "treatment": sections["treatment"],
         "prevention": sections["prevention"],
-
         "source": "MedlinePlus",
-        "source_url": source_url
+        "source_url": source_url,
     }
 
     results.append(record)
@@ -229,13 +210,7 @@ for _, row in df.iterrows():
     print(f"\n{disease}")
     print(f"  Topic: {topic}")
 
-    for field in [
-        "definition",
-        "cause",
-        "diagnosis",
-        "treatment",
-        "prevention"
-    ]:
+    for field in ["definition", "cause", "diagnosis", "treatment", "prevention"]:
         value = record[field]
 
         if value:
@@ -244,18 +219,14 @@ for _, row in df.iterrows():
             print(f"  {field}: NULL")
 
 
- 
 # Save
- 
+
 
 os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
 
 out = pd.DataFrame(results)
 
-out.to_csv(
-    OUTPUT,
-    index=False
-)
+out.to_csv(OUTPUT, index=False)
 
 print("\n" + "=" * 70)
 print(f"Diseases processed: {len(out)}")

@@ -44,6 +44,13 @@ python -m pip install -r backend/requirements.txt
 
 Windows PowerShell: `py -m venv .venv`; then `.\.venv\Scripts\Activate.ps1`; then `python -m pip install -r backend/requirements.txt`.
 
+### One-time recovery-table setup
+
+For an existing database, run `python backend/setup_db.py` once before starting
+this version. It adds the small indicator/disease cleanup tables without
+replacing tables or importing/deleting existing records. Use the existing
+database credentials (or your DATABASE_URL); no Docker or replica set is needed.
+
 ### One command to start the wiki
 
 **From the `project/` directory**, with the virtual environment activated and databases ready:
@@ -75,7 +82,49 @@ python -m unittest discover -s tests -v
 
 The checks use an in-memory database and mocked source responses, leaving your populated databases untouched.
 
+Optional real-engine ACID checks run when `TEST_DATABASE_URL` points to an
+existing PostgreSQL database ending in `_test` and/or `TEST_MONGODB_URI` points
+to your test MongoDB server. Rerun the same unittest command. PostgreSQL checks
+use a temporary, uniquely named schema; MongoDB checks use a unique collection
+in `disease_wiki_test`. Only those test objects are removed afterwards. Without
+these variables the two live checks are skipped.
+
+To watch the ACID checks step by step, run:
+
+```bash
+python -u -m unittest discover -s tests -p 'test_acid*.py' -v
+```
+
+The tests print the action and observed values. `[OFFLINE: simulated failures]`
+uses temporary SQLite data and simulated services; `[REAL PostgreSQL]` and
+`[REAL MongoDB]` identify the optional running-database checks. Verified messages
+are printed after the corresponding assertions pass. The final unittest result
+still determines whether the whole test passed. Reconnect checks do not test
+server crash recovery.
+
 ## Edit and delete diseases
+
+### Transaction safety (ACID scope)
+
+PostgreSQL edits retain their existing commit/rollback transactions. Writes to
+the same disease acquire a PostgreSQL row lock, and errors leaving a request
+explicitly roll back unfinished SQL changes. During WHO observation writes the
+backend rechecks the saved links and holds the disease row lock, preventing a
+concurrent website deletion from being followed by stale observation inserts.
+
+MongoDB writes require majority acknowledgement and journal confirmation,
+with a ten-second timeout per database operation. Each observation update is
+atomic; a whole multi-document import is not one transaction. Stable WHO IDs
+allow a partial live import to be retried. Keep PostgreSQL's normal durability
+settings (`fsync=on`, `synchronous_commit=on`). These settings are not changed by
+the application.
+
+PostgreSQL and MongoDB still commit separately. Disease deletion saves a durable
+cleanup marker in the same SQL transaction as the deletion. Pending work appears
+on Home/All diseases after reload, and reimporting its DOID is blocked until
+cleanup succeeds. This is recoverable cross-database processing, not a single
+ACID transaction across both stores. Run standalone CSV ETL as a maintenance task,
+without simultaneous website imports or deletions; it does not use SQL row locks.
 
 Every disease page has **Edit disease** and **Delete disease** buttons.
 

@@ -48,13 +48,7 @@ def clean_html(text):
 
 def search_topic(title):
     response = requests.get(
-        API_URL,
-        params={
-            "db": "healthTopics",
-            "term": title,
-            "retmax": 10
-        },
-        timeout=30
+        API_URL, params={"db": "healthTopics", "term": title, "retmax": 10}, timeout=30
     )
 
     response.raise_for_status()
@@ -75,26 +69,18 @@ def search_topic(title):
             if name:
                 contents[name] = content.text or ""
 
-        
         url = contents.get("url", "")
 
         if not url:
             url = document.attrib.get("url", "")
 
-        result_title = clean_html(
-            contents.get("title", "")
-        )
+        result_title = clean_html(contents.get("title", ""))
 
-        alt_titles = clean_html(
-            contents.get("altTitle", "")
-        )
+        alt_titles = clean_html(contents.get("altTitle", ""))
 
-        candidates.append({
-            "rank": rank,
-            "title": result_title,
-            "alt_titles": alt_titles,
-            "url": url
-        })
+        candidates.append(
+            {"rank": rank, "title": result_title, "alt_titles": alt_titles, "url": url}
+        )
 
     return candidates
 
@@ -144,50 +130,44 @@ for disease, topic in SOURCE_SELECTION.items():
 
     if selected:
 
-        print(
-            f"  Selected: {selected['title']}"
-        )
+        print(f"  Selected: {selected['title']}")
 
-        print(
-            f"  URL: {selected['url']}"
-        )
+        print(f"  URL: {selected['url']}")
 
-        results.append({
-            "disease_name": disease,
-            "selected_topic": topic,
-            "selected_title": selected["title"],
-            "alt_titles": selected["alt_titles"],
-            "url": selected["url"],
-            "status": "selected"
-        })
+        results.append(
+            {
+                "disease_name": disease,
+                "selected_topic": topic,
+                "selected_title": selected["title"],
+                "alt_titles": selected["alt_titles"],
+                "url": selected["url"],
+                "status": "selected",
+            }
+        )
 
     else:
 
         print("  NO RESULT")
 
-        results.append({
-            "disease_name": disease,
-            "selected_topic": topic,
-            "selected_title": "",
-            "alt_titles": "",
-            "url": "",
-            "status": "no_result"
-        })
+        results.append(
+            {
+                "disease_name": disease,
+                "selected_topic": topic,
+                "selected_title": "",
+                "alt_titles": "",
+                "url": "",
+                "status": "no_result",
+            }
+        )
 
     time.sleep(0.25)
 
 
 out = pd.DataFrame(results)
 
-os.makedirs(
-    os.path.dirname(OUTPUT),
-    exist_ok=True
-)
+os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
 
-out.to_csv(
-    OUTPUT,
-    index=False
-)
+out.to_csv(OUTPUT, index=False)
 
 print()
 print("=" * 60)

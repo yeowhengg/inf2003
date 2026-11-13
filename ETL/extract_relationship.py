@@ -3,31 +3,28 @@ import requests
 from io import StringIO
 import os
 
- 
 # CONFIG
- 
+
 
 INPUT_FILE = "data/selected_diseases.csv"
 SPARQL_URL = "https://sparql.disease-ontology.org/"
 OUTPUT_DIR = "data"
 
 
- 
 # LOAD SELECTED DISEASES
- 
+
 
 df = pd.read_csv(INPUT_FILE)
 
 print(f"Loaded {len(df)} selected diseases")
 
 doid_values = " ".join(
-    f"<http://purl.obolibrary.org/obo/{doid.replace(':', '_')}>"
-    for doid in df["doid"]
+    f"<http://purl.obolibrary.org/obo/{doid.replace(':', '_')}>" for doid in df["doid"]
 )
 
- 
+
 # SYMPTOMS
- 
+
 
 print("\n========================================")
 print("Extracting symptoms")
@@ -102,7 +99,7 @@ response = requests.post(
     SPARQL_URL,
     data={"query": symptom_query},
     headers={"Accept": "text/csv"},
-    timeout=120
+    timeout=120,
 )
 
 print("HTTP:", response.status_code)
@@ -111,9 +108,7 @@ if response.status_code != 200:
     print(response.text[:5000])
     raise SystemExit("Symptom query failed")
 
-symptoms = pd.read_csv(
-    StringIO(response.text)
-)
+symptoms = pd.read_csv(StringIO(response.text))
 
 print(f"Raw symptom rows: {len(symptoms)}")
 
@@ -124,39 +119,23 @@ if len(symptoms) > 0:
             "id": "doid",
             "label": "disease_name",
             "symp_id": "symptom_id",
-            "symp_label": "symptom"
+            "symp_label": "symptom",
         }
     )
 
-    symptoms = symptoms[
-        [
-            "doid",
-            "disease_name",
-            "symptom_id",
-            "symptom"
-        ]
-    ]
+    symptoms = symptoms[["doid", "disease_name", "symptom_id", "symptom"]]
 
-    symptoms = symptoms.dropna(
-        subset=["symptom"]
-    )
+    symptoms = symptoms.dropna(subset=["symptom"])
 
     symptoms = symptoms.drop_duplicates()
 
 else:
 
-    symptoms = pd.DataFrame(
-        columns=[
-            "doid",
-            "disease_name",
-            "symptom_id",
-            "symptom"
-        ]
-    )
+    symptoms = pd.DataFrame(columns=["doid", "disease_name", "symptom_id", "symptom"])
 
- 
+
 # TRANSMISSION
- 
+
 
 print("\n========================================")
 print("Extracting transmission")
@@ -240,7 +219,7 @@ response = requests.post(
     SPARQL_URL,
     data={"query": transmission_query},
     headers={"Accept": "text/csv"},
-    timeout=120
+    timeout=120,
 )
 
 print("HTTP:", response.status_code)
@@ -249,9 +228,7 @@ if response.status_code != 200:
     print(response.text[:5000])
     raise SystemExit("Transmission query failed")
 
-transmission = pd.read_csv(
-    StringIO(response.text)
-)
+transmission = pd.read_csv(StringIO(response.text))
 
 print(f"Raw transmission rows: {len(transmission)}")
 
@@ -262,7 +239,7 @@ if len(transmission) > 0:
             "id": "doid",
             "label": "disease_name",
             "import_iri": "transmission_id",
-            "import_label": "transmission"
+            "import_label": "transmission",
         }
     )
 
@@ -273,13 +250,11 @@ if len(transmission) > 0:
             "type",
             "transmission_id",
             "transmission",
-            "prop_label"
+            "prop_label",
         ]
     ]
 
-    transmission = transmission.dropna(
-        subset=["transmission"]
-    )
+    transmission = transmission.dropna(subset=["transmission"])
 
     transmission = transmission.drop_duplicates()
 
@@ -292,59 +267,39 @@ else:
             "type",
             "transmission_id",
             "transmission",
-            "prop_label"
+            "prop_label",
         ]
     )
 
- 
+
 # SAVE
- 
+
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-symptom_file = os.path.join(
-    OUTPUT_DIR,
-    "disease_ontology_symptoms.csv"
-)
+symptom_file = os.path.join(OUTPUT_DIR, "disease_ontology_symptoms.csv")
 
-transmission_file = os.path.join(
-    OUTPUT_DIR,
-    "disease_ontology_transmission.csv"
-)
+transmission_file = os.path.join(OUTPUT_DIR, "disease_ontology_transmission.csv")
 
-symptoms.to_csv(
-    symptom_file,
-    index=False
-)
+symptoms.to_csv(symptom_file, index=False)
 
-transmission.to_csv(
-    transmission_file,
-    index=False
-)
+transmission.to_csv(transmission_file, index=False)
 
- 
+
 # RESULTS
- 
+
 
 print("\n========================================")
 print("RESULTS")
 print("========================================")
 
-print(
-    f"Symptoms:     {symptoms['doid'].nunique()}/{len(df)} diseases"
-)
+print(f"Symptoms:     {symptoms['doid'].nunique()}/{len(df)} diseases")
 
-print(
-    f"Transmission: {transmission['doid'].nunique()}/{len(df)} diseases"
-)
+print(f"Transmission: {transmission['doid'].nunique()}/{len(df)} diseases")
 
-print(
-    f"Symptom relationships:      {len(symptoms)}"
-)
+print(f"Symptom relationships:      {len(symptoms)}")
 
-print(
-    f"Transmission relationships: {len(transmission)}"
-)
+print(f"Transmission relationships: {len(transmission)}")
 
 print("\nSaved:")
 print(symptom_file)

@@ -21,7 +21,6 @@ def clean_text(text):
     # Remove HTML tags
     text = re.sub(r"<[^>]+>", " ", text)
 
-    
     text = re.sub(r"\s+", " ", text)
 
     return text.strip()
@@ -33,7 +32,6 @@ def normalize_title(text):
 
     text = clean_text(text)
 
-    
     text = re.sub(r"\s*\(\s*", "(", text)
     text = re.sub(r"\s*\)\s*", ")", text)
 
@@ -44,13 +42,7 @@ def normalize_title(text):
 
 def get_summary(topic, expected_url):
     response = requests.get(
-        API_URL,
-        params={
-            "db": "healthTopics",
-            "term": topic,
-            "retmax": 10
-        },
-        timeout=30
+        API_URL, params={"db": "healthTopics", "term": topic, "retmax": 10}, timeout=30
     )
 
     response.raise_for_status()
@@ -69,28 +61,18 @@ def get_summary(topic, expected_url):
             if name:
                 contents[name] = content.text or ""
 
-        title = clean_text(
-            contents.get("title", "")
-        )
+        title = clean_text(contents.get("title", ""))
 
         url = contents.get("url", "")
 
         if not url:
             url = document.attrib.get("url", "")
 
-        summary = clean_text(
-            contents.get("FullSummary", "")
-        )
+        summary = clean_text(contents.get("FullSummary", ""))
 
-        candidates.append({
-            "title": title,
-            "url": url,
-            "summary": summary
-        })
+        candidates.append({"title": title, "url": url, "summary": summary})
 
-     
     # First: match the exact URL we already selected
-     
 
     for candidate in candidates:
 
@@ -98,36 +80,25 @@ def get_summary(topic, expected_url):
 
             return candidate
 
-     
     # Second: normalized title match
-     
 
     target = normalize_title(topic)
 
     for candidate in candidates:
 
-        candidate_title = normalize_title(
-            candidate["title"]
-        )
+        candidate_title = normalize_title(candidate["title"])
 
         if candidate_title == target:
 
             return candidate
 
-     
     # Third: partial title match
-     
 
     for candidate in candidates:
 
-        candidate_title = normalize_title(
-            candidate["title"]
-        )
+        candidate_title = normalize_title(candidate["title"])
 
-        if (
-            target in candidate_title
-            or candidate_title in target
-        ):
+        if target in candidate_title or candidate_title in target:
 
             return candidate
 
@@ -155,83 +126,68 @@ for _, row in df.iterrows():
 
     try:
 
-        result = get_summary(
-            topic,
-            expected_url
-        )
+        result = get_summary(topic, expected_url)
 
         if result:
 
-            print(
-                f"  Selected title: {result['title']}"
-            )
+            print(f"  Selected title: {result['title']}")
 
-            print(
-                f"  Summary length: "
-                f"{len(result['summary'])} characters"
-            )
+            print(f"  Summary length: " f"{len(result['summary'])} characters")
 
-            results.append({
-                "disease_name": disease,
-                "selected_topic": topic,
-                "medlineplus_title": result["title"],
-                "source_url": result["url"],
-                "full_summary": result["summary"]
-            })
+            results.append(
+                {
+                    "disease_name": disease,
+                    "selected_topic": topic,
+                    "medlineplus_title": result["title"],
+                    "source_url": result["url"],
+                    "full_summary": result["summary"],
+                }
+            )
 
         else:
 
-            print(
-                "  WARNING: No matching topic found"
-            )
+            print("  WARNING: No matching topic found")
 
-            results.append({
-                "disease_name": disease,
-                "selected_topic": topic,
-                "medlineplus_title": "",
-                "source_url": expected_url,
-                "full_summary": ""
-            })
+            results.append(
+                {
+                    "disease_name": disease,
+                    "selected_topic": topic,
+                    "medlineplus_title": "",
+                    "source_url": expected_url,
+                    "full_summary": "",
+                }
+            )
 
     except Exception as e:
 
         print(f"  ERROR: {e}")
 
-        results.append({
-            "disease_name": disease,
-            "selected_topic": topic,
-            "medlineplus_title": "",
-            "source_url": expected_url,
-            "full_summary": ""
-        })
+        results.append(
+            {
+                "disease_name": disease,
+                "selected_topic": topic,
+                "medlineplus_title": "",
+                "source_url": expected_url,
+                "full_summary": "",
+            }
+        )
 
     time.sleep(0.25)
 
 
 out = pd.DataFrame(results)
 
-os.makedirs(
-    os.path.dirname(OUTPUT),
-    exist_ok=True
-)
+os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
 
-out.to_csv(
-    OUTPUT,
-    index=False
-)
+out.to_csv(OUTPUT, index=False)
 
 print()
 print("=" * 70)
 print("COMPLETE")
 print("=" * 70)
 
-print(
-    f"Diseases processed: {len(out)}"
-)
+print(f"Diseases processed: {len(out)}")
 
-print(
-    f"Summaries obtained: "
-    f"{(out['full_summary'].str.len() > 0).sum()}"
-)
+print(f"Summaries obtained: " f"{(out['full_summary'].str.len() > 0).sum()}")
 
 print(f"Saved: {OUTPUT}")

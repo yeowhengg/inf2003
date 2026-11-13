@@ -1,4 +1,5 @@
 """SQLAlchemy connection shared by the API and ORM models."""
+
 import os
 
 from sqlalchemy import create_engine
@@ -27,5 +28,8 @@ def get_db():
     db = SessionLocal()
     try:
         yield db
+    except BaseException:
+        db.rollback()
+        raise
     finally:
         db.close()

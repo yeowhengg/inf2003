@@ -1,7 +1,6 @@
 import pandas as pd
 import psycopg2
 
-
 CSV_FILE = "data/disease_ontology_metadata.csv"
 
 DB_CONFIG = {
@@ -9,14 +8,12 @@ DB_CONFIG = {
     "database": "disease_wiki",
     "user": "postgres",
     "password": "password",
-    "port": 5432
+    "port": 5432,
 }
 
 
-
- 
 # Load Disease Ontology data
- 
+
 
 df = pd.read_csv(CSV_FILE)
 
@@ -29,17 +26,15 @@ print(f"Definitions: {df['definition'].notna().sum()}")
 print(f"Missing definitions: {df['definition'].isna().sum()}")
 
 
- 
 # Connect PostgreSQL
- 
+
 
 conn = psycopg2.connect(**DB_CONFIG)
 cur = conn.cursor()
 
 
- 
 # Insert/update disease information
- 
+
 
 sql = """
 INSERT INTO disease_information (
@@ -68,13 +63,7 @@ for _, row in df.iterrows():
     if pd.isna(definition):
         definition = None
 
-    cur.execute(
-        sql,
-        (
-            definition,
-            row["doid"]
-        )
-    )
+    cur.execute(sql, (definition, row["doid"]))
 
     processed += 1
 
@@ -82,9 +71,8 @@ for _, row in df.iterrows():
 conn.commit()
 
 
- 
 # Verify
- 
+
 
 cur.execute("""
     SELECT COUNT(*)

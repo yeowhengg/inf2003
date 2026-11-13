@@ -1,7 +1,6 @@
 import pandas as pd
 import psycopg2
 
-
 INFO_FILE = "data/disease_information.csv"
 DISEASE_FILE = "data/selected_diseases.csv"
 
@@ -10,13 +9,12 @@ DB_CONFIG = {
     "database": "disease_wiki",
     "user": "postgres",
     "password": "password",
-    "port": 5432
+    "port": 5432,
 }
 
 
- 
 # Load files
- 
+
 
 info_df = pd.read_csv(INFO_FILE)
 disease_df = pd.read_csv(DISEASE_FILE)
@@ -25,14 +23,11 @@ print("Information records:", len(info_df))
 print("Disease records:", len(disease_df))
 
 
- 
 # Add DOID to MedlinePlus data
- 
+
 
 info_df = info_df.merge(
-    disease_df[["doid", "disease_name"]],
-    on="disease_name",
-    how="left"
+    disease_df[["doid", "disease_name"]], on="disease_name", how="left"
 )
 
 
@@ -43,30 +38,23 @@ if len(missing_doid) > 0:
 
     print("\nWARNING: Could not find DOID for:")
 
-    print(
-        missing_doid["disease_name"]
-        .to_string(index=False)
-    )
+    print(missing_doid["disease_name"].to_string(index=False))
 
-    raise SystemExit(
-        "\nFix the disease name mapping before importing."
-    )
+    raise SystemExit("\nFix the disease name mapping before importing.")
 
 
 print("\nDOID mapping successful.")
 
 
- 
 # Connect PostgreSQL
- 
+
 
 conn = psycopg2.connect(**DB_CONFIG)
 cur = conn.cursor()
 
 
- 
 # Insert
- 
+
 
 insert_sql = """
 INSERT INTO disease_information (
@@ -119,8 +107,8 @@ for _, row in info_df.iterrows():
             row["prevention"],
             row["source"],
             row["source_url"],
-            row["doid"]
-        )
+            row["doid"],
+        ),
     )
 
     processed += 1

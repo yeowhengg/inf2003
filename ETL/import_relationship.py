@@ -10,11 +10,7 @@ DB_PORT = "5432"
 MAPPING_FILE = "final_mappings.csv"
 
 conn = psycopg2.connect(
-    dbname=DB_NAME,
-    user=DB_USER,
-    password=DB_PASSWORD,
-    host=DB_HOST,
-    port=DB_PORT
+    dbname=DB_NAME, user=DB_USER, password=DB_PASSWORD, host=DB_HOST, port=DB_PORT
 )
 
 cursor = conn.cursor()
@@ -33,7 +29,7 @@ for _, row in mappings.iterrows():
         FROM diseases
         WHERE doid = %s;
         """,
-        (row["doid"],)
+        (row["doid"],),
     )
 
     disease = cursor.fetchone()
@@ -50,7 +46,7 @@ for _, row in mappings.iterrows():
         FROM who_indicators
         WHERE indicator_code = %s;
         """,
-        (row["indicator_code"],)
+        (row["indicator_code"],),
     )
 
     indicator = cursor.fetchone()
@@ -75,12 +71,7 @@ for _, row in mappings.iterrows():
             relationship = EXCLUDED.relationship,
             relationship_type = EXCLUDED.relationship_type;
         """,
-        (
-            disease_id,
-            indicator_id,
-            row["relationship"],
-            row["relationship_type"]
-        )
+        (disease_id, indicator_id, row["relationship"], row["relationship_type"]),
     )
 
     inserted += 1
