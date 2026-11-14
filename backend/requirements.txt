@@ -1,4 +1,6 @@
-fastapi
-uvicorn[standard]
-pydantic
-sqlalchemy
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+sqlalchemy>=2.0,<3
+psycopg2-binary>=2.9,<3
+pymongo>=4.7,<5
+pandas

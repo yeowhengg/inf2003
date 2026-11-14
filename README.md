@@ -1,100 +1,301 @@
-# Backend Setup and Architecture Guide
+# Disease Wiki (INF2003 Group 73)
 
-For now, the backend is a boilerplate that showcases how schemas, models, and routers work with a fake database.
+Minimal, framework-free wiki frontend with a **single FastAPI server**, PostgreSQL disease information, and MongoDB WHO observations. Disease search and reference imports use Python's standard library. No npm packages, frontend build step, containers, or Docker Compose are required.
 
-## 1. Initial Setup & Virtual Environment
+## Folder structure
 
-Before we start, you should be at the project root directory:
-yeowheng@yh:~/Desktop/sit/2003$
+```text
+project/
+├── backend/
+│   ├── main.py                  # Single FastAPI server for website and APIs
+│   ├── import_disease.py        # Disease Ontology / MedlinePlus reference imports
+│   ├── database/
+│   │   ├── db.py                # PostgreSQL connection / SQLAlchemy
+│   │   └── observations.py      # MongoDB aggregation and metadata
+│   ├── models/disease_model.py
+│   ├── routers/data.py
+│   ├── schemas/disease_schema.py
+│   └── requirements.txt
+├── frontend/
+│   ├── index.html
+│   ├── app.js
+│   └── styles.css
+├── nosql/
+│   └── disease_wiki.observations.json
+├── sql/
+│   └── disease_wiki.sql
+├── .gitignore
+└── README.md
+```
 
-To confirm, type ls (or dir on Windows). You should see these folders:
-(.venv) yeowheng@yh:~/Desktop/sit/2003$ ls
-README.md  backend  frontend  nosql  sql
+The original ETL scripts and database exports are preserved. `tests/test_import.py` contains focused checks using Python's built-in unittest module.
 
-Inside the terminal, type the following command to create a virtual environment:
-python -m venv .venv
+## First-time application setup
 
-You should see a new folder called .venv appear in the project structure.
-What is .venv?
+Requires Python 3.10+, PostgreSQL with the original `disease_wiki` tables and records imported, and MongoDB with the observation collection imported (see below). Database servers are separate prerequisites; running FastAPI does not install/start the database services.
 
-.venv is short for Virtual Environment. It isolates your Python environment purely to this current project.
+From `project/` (Linux, Ubuntu, WSL, macOS):
 
-Imagine one project requires you to use version 1.2 of a library, but another project needs version 1.3. Installing the package globally means you can only have either version 1.2 or 1.3, which leads to issues. The .venv prevents this by keeping dependencies isolated.
-Activating the Virtual Environment
-
-To activate this on Windows, type:
-.venv\Scripts\activate
-
-If you are on WSL or Linux, type:
+```bash
+python3 -m venv .venv
 source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+```
 
-You should now see (.venv) at the side of your terminal prompt like this:
-(.venv) yeowheng@yh:~/Desktop/sit/2003/backend$ 
+Windows PowerShell: `py -m venv .venv`; then `.\.venv\Scripts\Activate.ps1`; then `python -m pip install -r backend/requirements.txt`.
 
-Next, navigate into the backend by typing cd backend and read the rest of the instructions to understand how the structure works.
+### One-time recovery-table setup
 
-before we continue, when you are inside your backend folder, do the command:
-python -m pip install -r 'requirements.txt'
+For an existing database, run `python backend/setup_db.py` once before starting
+this version. It adds the small indicator/disease cleanup tables without
+replacing tables or importing/deleting existing records. Use the existing
+database credentials (or your DATABASE_URL); no Docker or replica set is needed.
 
-what it does is that it installs all the libraries that our project use and its located in requirements.txt
+### One command to start the wiki
 
-2. Architecture Explanation
-schemas/ Folder
+**From the `project/` directory**, with the virtual environment activated and databases ready:
 
-This folder models how a response should look. It also models and instructs us on the specific data format we require.
+```bash
+python backend/main.py
+```
 
-For example, when inserting a disease, it MUST contain the following information:
+This starts the frontend **and** API at `http://127.0.0.1:7777/wiki`. FastAPI documentation: `http://127.0.0.1:7777/docs`. No separate frontend command/build step, no Compose, and no `cd backend` needed. Stop with Ctrl+C.
 
-    Disease name
+## Find and import a disease
 
-    Subset of virus
+1. Open **All diseases** and search a disease name.
+2. Expand **Find and add a disease**, then search Disease Ontology.
+3. Review a matching name, DOID, definition and source link; select **Import this disease**.
+4. Follow **View disease** to the saved reference page.
 
-    Description
+The backend re-fetches the selected DOID and inserts the disease and its information into PostgreSQL in one transaction. `UNIQUE(doid)` prevents duplicate imports; existing reference content is preserved. The optional MedlinePlus lookup accepts only an exact topic title or alternate-title match and extracts available reference sections. Missing sections remain empty. No clinical information is generated.
 
-Schemas act as a helpful way to validate the data we receive from the frontend to ensure consistency. The main use case is to ensure the integrity of the data format. If any of those 3 pieces of information are missing, the data will not be validated, and the queries will fail.
+WHO statistics are downloaded directly from WHO's Global Health Observatory OData API. Historical measurements are displayed as tables. Disease-to-indicator links come from existing mappings or an indicator explicitly selected by the user.
 
-models/ Folder
+Live imports require outbound HTTPS to EMBL-EBI OLS, MedlinePlus and `ghoapi.azureedge.net` (WHO). They use standard-library HTTP requests with timeouts. The root `requirements.txt` remains for the original ETL scripts; website dependencies are in `backend/requirements.txt`.
 
-This folder stores how we want to structure our database.
-We can define the table name, fields, data types, primary keys, foreign keys, etc. just like you would in a normal database engine (e.g., MySQL, PostgreSQL), but all in Python.
+Run the focused checks from the project root:
 
-It uses SQLAlchemy to map what we write specifically in Python and translates it into an engine-recognizable format for the database to execute queries.
+```bash
+python -m unittest discover -s tests -v
+```
 
-For example, our disease_model.py file contains:
+The checks use an in-memory database and mocked source responses, leaving your populated databases untouched.
 
-class DiseaseDB(Base):
-    __tablename__ = "diseases"
+Optional real-engine ACID checks run when `TEST_DATABASE_URL` points to an
+existing PostgreSQL database ending in `_test` and/or `TEST_MONGODB_URI` points
+to your test MongoDB server. Rerun the same unittest command. PostgreSQL checks
+use a temporary, uniquely named schema; MongoDB checks use a unique collection
+in `disease_wiki_test`. Only those test objects are removed afterwards. Without
+these variables the two live checks are skipped.
 
-    disease_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    disease_name = Column(String, unique=True, index=True)
-    disease_description = Column(String)
+To watch the ACID checks step by step, run:
 
-    __tablename__ = "diseases" translates into CREATE TABLE IF NOT EXISTS once connected to the engine.
+```bash
+python -u -m unittest discover -s tests -p 'test_acid*.py' -v
+```
 
-    disease_id, disease_name, and disease_description define the fields, data types, and properties of the table.
+The tests print the action and observed values. `[OFFLINE: simulated failures]`
+uses temporary SQLite data and simulated services; `[REAL PostgreSQL]` and
+`[REAL MongoDB]` identify the optional running-database checks. Verified messages
+are printed after the corresponding assertions pass. The final unittest result
+still determines whether the whole test passed. Reconnect checks do not test
+server crash recovery.
 
-Use case: We do not need to manually write raw SQL commands to create database tables. We can do it all in Python!
+## Edit and delete diseases
 
-database/ Folder
-This is a boilerplate configuration that is ready to be connected to the database engine once Saran is finished.
+### Transaction safety (ACID scope)
 
-routers/ Folder
+PostgreSQL edits retain their existing commit/rollback transactions. Writes to
+the same disease acquire a PostgreSQL row lock, and errors leaving a request
+explicitly roll back unfinished SQL changes. During WHO observation writes the
+backend rechecks the saved links and holds the disease row lock, preventing a
+concurrent website deletion from being followed by stale observation inserts.
 
-These are literal ROUTERS—they route your API endpoints.
-Want to go to /api/data? Create a file in the routers folder, name it data.py, and export the FastAPI router so that we can use it in main.py.
+MongoDB writes require majority acknowledgement and journal confirmation,
+with a ten-second timeout per database operation. Each observation update is
+atomic; a whole multi-document import is not one transaction. Stable WHO IDs
+allow a partial live import to be retried. Keep PostgreSQL's normal durability
+settings (`fsync=on`, `synchronous_commit=on`). These settings are not changed by
+the application.
 
-main.py
-Located in the backend root directory, this file bridges all the folders together to start the FastAPI instance.
+PostgreSQL and MongoDB still commit separately. Disease deletion saves a durable
+cleanup marker in the same SQL transaction as the deletion. Pending work appears
+on Home/All diseases after reload, and reimporting its DOID is blocked until
+cleanup succeeds. This is recoverable cross-database processing, not a single
+ACID transaction across both stores. Run standalone CSV ETL as a maintenance task,
+without simultaneous website imports or deletions; it does not use SQL row locks.
 
-Summary of the flow:
+Every disease page has **Edit disease** and **Delete disease** buttons.
 
-    routers/ structures our API endpoints.
+**Edit disease** changes the name, definition, causes, diagnosis, treatment, prevention, symptoms and transmission links. Enter symptoms and transmission methods one per line. Blank reference sections clear those fields; blank lists remove the disease's links. Changed reference sections are attributed to **Edited locally**. The DOID remains fixed because it identifies the same disease in both databases. Save refreshes the page; Cancel discards the form.
 
-    schemas/ structures our API responses and request bodies (data validation).
+**Delete disease** opens a confirmation explaining the records to be removed. Confirming deletes the PostgreSQL disease and its owned records through the existing cascading foreign keys, then removes MongoDB observations for its exact DOID. Shared symptom, transmission and WHO indicator definitions remain available to other diseases. MongoDB must be reachable before the deletion starts. If statistics cleanup fails after PostgreSQL commits, the result explicitly reports the partial deletion and offers **Retry statistics cleanup**; that retry refuses to clean a DOID attached to a newly created disease at another ID.
 
-    models/ structures our database field names and table names (SQL mapping).
+The API supports partial updates with `PATCH /api/diseases/{id}`, for example:
 
-    main.py ties it all together and runs the application.
+```json
+{"name":"Updated disease name","definition":"A locally edited definition.","symptoms":["Fever","Cough"]}
+```
+
+Omitted fields are preserved. Use `null` to clear a reference section and `[]` to clear symptoms or transmission links. Names must be non-empty; unknown fields and attempts to change the DOID are rejected. Deletion uses `DELETE /api/diseases/{id}?doid=DOID:123` with the displayed disease's exact DOID. The response includes `cleanup_pending` and `observations_deleted`; repeating the same request can complete pending cleanup.
+
+Under **Linked WHO indicators**, each entry has **Delete indicator** with Confirm and Cancel. This removes that disease's indicator association and all its observations for the exact DOID/indicator pair. Other diseases' links and statistics are preserved. The catalogue entry itself is removed when its last disease link is deleted. The page refreshes its indicator list and statistical coverage after removal.
+
+Removed indicators stay excluded from the website's default statistics downloads, even if the original CSV maps them. To restore one, explicitly select it through **Find a WHO indicator**. If MongoDB cleanup fails after the SQL change, **Pending indicator cleanup** retains a retry button across reloads; finish cleanup before restoring the indicator. The feature uses a small `disease_indicator_exclusions` table, created automatically on first deletion/import on existing installations (the application's SQL role needs permission to create it). No database dump restore is needed.
+
+The API is `DELETE /api/diseases/{id}/indicators/{indicator_code}`. It returns `cleanup_pending` and `observations_deleted`, and the same request retries pending cleanup. Disease details include `pending_indicator_cleanup` for the UI.
+
+## Download and import WHO statistics
+
+Open a disease page and select **Download and import WHO statistics** under **Statistics and data coverage**:
+
+1. The backend reads that exact disease's existing PostgreSQL mappings and reviewed associations in `data/final_mappings.csv`.
+2. `ETL/download_who.py` verifies each indicator against WHO's official catalogue, downloads every page of its observations, and preserves source IDs, population dimensions, source URLs and UTC download timestamps.
+3. After download and validation, the backend saves missing indicator links to PostgreSQL and imports the downloaded observations into MongoDB's `disease_wiki.observations` collection (or your configured database/collection).
+
+If a disease has no mapping, expand **Find a WHO indicator**, search its name or an indicator code, review the official result, and select **Download and import**. This explicit selection saves a reusable disease–indicator link in PostgreSQL; there is no need to edit a CSV. Search results are candidates, not automatically approved associations. WHO may not publish an indicator for every disease.
+
+The website passes downloaded rows directly through the shared preparation/import functions; it does not read `data/who_statistics.csv` or write a shared intermediate file. A failed WHO download is reported and never replaced with reconstructed snapshot data. If MongoDB fails after the SQL transaction commits, saved links remain and importing again is safe. A partial MongoDB write can be completed by retrying.
+
+Live download and MongoDB import from the project root, using reviewed CSV mappings:
+
+```bash
+python ETL/download_who.py --doid DOID:1612
+```
+
+This saves a validated `data/who_live_observations.csv` and imports it into the configured MongoDB collection. Add `--download-only` to save without database writes; omit `--doid` to download all reviewed indicators (potentially slow). Website-only links saved in PostgreSQL are used by the website; this standalone command uses the CSV mappings. No new runtime dependency is needed.
+
+Downloaded rows use stable WHO observation IDs: repeated imports refresh source values rather than duplicate them. Source population dimensions remain separate. Legacy snapshot documents are retained; queries prefer live WHO rows for a disease/indicator once available, avoiding double-counting the snapshot. Multiple populations sharing an indicator/place/year are still flagged as ambiguous in the current measurement table rather than averaged. Rows with unsupported years/locations are reported as skipped; missing numeric values remain missing and are excluded from numeric queries.
+
+Official API documentation: https://www.who.int/data/gho/info/gho-odata-api. WHO marks this GHO interface as legacy and announces migration at https://www.who.int/data/gho/legacy. The field adapter is isolated in `ETL/download_who.py`; incompatible WHO schema changes fail explicitly instead of importing mislabelled data.
+
+The reconstructed snapshot remains available for offline use. It contains 118 mappings and 226,139 distinct observations, reproducing the original 251,775 disease-linked records. These files are not fresh downloads. See `data/README.md` for provenance. The original offline commands remain:
+
+```bash
+python ETL/prepare_mdb.py --doid DOID:1612
+python ETL/import_mdb.py
+```
+
+## PostgreSQL (existing relational database)
+
+The default PostgreSQL URL is the original team's local configuration:
+
+```text
+postgresql+psycopg2://2003:ilove2003@localhost:5432/disease_wiki
+```
+
+If your PostgreSQL connection differs, set `DATABASE_URL` **before** starting the one-command server:
+
+```bash
+export DATABASE_URL='postgresql+psycopg2://USER:PASSWORD@127.0.0.1:5432/disease_wiki'
+python backend/main.py
+```
+
+PowerShell: `$env:DATABASE_URL = 'postgresql+psycopg2://USER:PASSWORD@127.0.0.1:5432/disease_wiki'`.
+
+**Existing populated DB:** Do not import again. The supplied `sql/disease_wiki.sql` is a full dump that contains `DROP DATABASE`, `CREATE DATABASE`, `\connect`, PostgreSQL 18 ownership commands, and a Windows-specific `English_Singapore.949` locale. It is **not** a portable `psql -d disease_wiki -f ...` data-only dump and must be reviewed/adapted before restoring on Linux or older PostgreSQL versions. Importing it as-is can destroy the current database. Do not run the SQL import unless you are setting up a new, disposable database and have reviewed the dump.
+
+## MongoDB: manual setup (no Docker)
+
+MongoDB listens on the local default `mongodb://127.0.0.1:27017`. **No environment variable is needed** for the standard local setup. Requires MongoDB Community Server, `mongosh`, and `mongoimport` (MongoDB Database Tools).
+
+### A0. Install MongoDB on Ubuntu 24.04 (only if not installed)
+
+These commands use MongoDB's official 8.0 Community repository for Ubuntu **24.04 (noble)**, not Ubuntu's unsupported `mongodb` package. On another Ubuntu release, use MongoDB's official OS-specific instructions rather than copying the `noble` repository line.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y curl gnupg
+curl -fsSL https://pgp.mongodb.com/server-8.0.asc | sudo gpg --yes --dearmor -o /usr/share/keyrings/mongodb-server-8.0.gpg
+echo "deb [ arch=amd64,arm64 signed-by=/usr/share/keyrings/mongodb-server-8.0.gpg ] https://repo.mongodb.org/apt/ubuntu noble/mongodb-org/8.0 multiverse" | sudo tee /etc/apt/sources.list.d/mongodb-org-8.0.list
+sudo apt-get update
+sudo apt-get install -y mongodb-org
+```
+
+Reference: https://www.mongodb.com/docs/v8.0/tutorial/install-mongodb-on-ubuntu/
+
+### A. Start and verify the service
+
+Ubuntu/other systemd Linux systems (after MongoDB installation):
+
+```bash
+sudo systemctl start mongod
+sudo systemctl status mongod --no-pager
+mongosh --quiet --eval 'db.adminCommand({ping:1})'
+```
+
+Optional reboot persistence: `sudo systemctl enable mongod`. If MongoDB is not installed yet, follow the official MongoDB Community installation guide for your operating system. On Ubuntu 24.04, the official MongoDB 8.0 guide supports `noble` (see MongoDB documentation). **Do not use the outdated Ubuntu `mongodb` package.**
+
+Alternative without systemd (e.g. some WSL instances), run this from a *separate terminal*:
+
+```bash
+mkdir -p "$HOME/mongo-data"
+mongod --dbpath "$HOME/mongo-data" --bind_ip 127.0.0.1 --port 27017
+```
+
+Keep that terminal running while using the wiki. Do **not** start both a systemd `mongod` and a manual `mongod` on port 27017.
+
+### B. Import your original WHO data (once)
+
+From the **project root**, with MongoDB running:
+
+```bash
+mongoimport --uri 'mongodb://127.0.0.1:27017' \
+  --db disease_wiki \
+  --collection observations \
+  --file nosql/disease_wiki.observations.json \
+  --jsonArray
+```
+
+The JSON is an array of MongoDB Extended JSON documents and includes `_id` fields. Import **once into an empty collection**. To deliberately replace a previous import, back up your existing Mongo data first, then repeat the command with `--drop` (destructive to the `observations` collection). Avoid repeated imports without reviewing the result.
+
+Windows PowerShell (one line):
+
+```powershell
+mongoimport --uri "mongodb://127.0.0.1:27017" --db disease_wiki --collection observations --file nosql/disease_wiki.observations.json --jsonArray
+```
+
+### C. Create the query index manually
+
+Run in a terminal:
+
+```bash
+mongosh 'mongodb://127.0.0.1:27017/disease_wiki' --quiet --eval 'db.observations.createIndex({doid:1,indicator_code:1,location_type:1,location:1,year:1},{name:"disease_indicator_location_year"})'
+```
+
+This is a **non-unique** compound index. The source includes repeated observation dimension keys. Creating the index a second time with the same specification/name is safe.
+
+### D. Verify the collection
+
+```bash
+mongosh 'mongodb://127.0.0.1:27017/disease_wiki' --quiet --eval 'print("Documents:", db.observations.countDocuments({})); print("Malaria:", db.observations.countDocuments({doid:"DOID:12365"})); printjson(db.observations.getIndexes())'
+```
+
+Expected initial imported counts: `251775` documents overall and `5732` with malaria DOID. This verifies the import, not that all values are valid or comparable.
+
+When MongoDB is on a different host or requires authentication, configure `MONGODB_URI` and optionally `MONGODB_DATABASE` (default: `disease_wiki`) and `MONGODB_COLLECTION` (default: `observations`) in the server terminal. The server attempts localhost MongoDB automatically by default. If unavailable, the MongoDB API returns HTTP 503; PostgreSQL disease pages still work.
+
+## Functionality and REST API
+
+- `/api/diseases/discover?q=asthma` — external disease matches and a definition preview
+- `POST /api/diseases/import` — body: `{"doid":"DOID:2841","include_medline":true}`; import reference information
+- `POST /api/diseases/{id}/import-statistics` — download WHO observations for saved mappings, or supply `{"indicator_code":"CODE"}` to link and download a reviewed selection
+- `/api/diseases/{id}/who-indicators?q=malaria` — search WHO's official indicator catalogue
+- `/api/diseases/top` — ten curated examples (not ranked by mortality)
+- `/api/diseases` — search, alphabetical browse, pagination and filter
+- `/api/diseases/{id}` — disease details using relational joins
+- `PATCH /api/diseases/{id}` — update local disease content and symptom/transmission links
+- `DELETE /api/diseases/{id}?doid=DOID:123` — delete the disease and linked records, or retry statistics cleanup
+- `DELETE /api/diseases/{id}/indicators/{indicator_code}` — remove one disease's WHO indicator and observations, or retry its cleanup
+- `/api/diseases/coverage?doid=DOID:12365` — batched MongoDB summary
+- `/api/diseases/{id}/metadata` — MongoDB observation counts, indicators, regions/locations, years
+- `/api/diseases/{id}/statistics` — filtered WHO measurements (indicator, scope, place, year)
+- `/api/diseases/{id}/trends` — yearly values for one indicator and location
+- `/api/diseases/{id}/quality` — missing values and repeated dimension groups
+- `/api/diseases/{id}/observations` — bounded raw data
+
+The frontend uses the same origin as FastAPI. WHO observations with invalid values are excluded from numeric aggregations. When multiple observations share the same indicator, location and year, those points are flagged *ambiguous* rather than averaged. The top ten on the homepage are *featured*, not a scientifically comparable mortality ranking.
 
 ## Docker
 
@@ -130,7 +331,3 @@ docker compose down | stop backend
 Backend URLs:
 App: http://localhost:7777/
 Docs: http://localhost:7777/docs
-
-
-
-

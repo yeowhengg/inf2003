@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Browse a simple reference guide to diseases, symptoms, prevention and WHO indicators.">
+  <title>Disease Wiki</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#/" aria-label="Disease Wiki homepage">Disease Wiki<span class="brand-dot">.</span></a>
+      <nav aria-label="Main navigation" class="main-nav">
+        <a id="nav-home" href="#/">Home</a>
+        <a id="nav-browse" href="#/browse">All diseases</a>
+      </nav>
+      <form id="header-search" class="header-search" role="search">
+        <label for="header-search-input" class="sr-only">Search diseases</label>
+        <input id="header-search-input" type="search" name="q" maxlength="100" placeholder="Search diseases..." autocomplete="off">
+        <button type="submit">Search</button>
+      </form>
+    </div>
+  </header>
+
+  <main id="main" class="shell" tabindex="-1" aria-live="polite">
+    <div class="loading">Loading Disease Wiki...</div>
+  </main>
+
+  <footer class="shell site-footer">
+    <span>Disease Wiki · INF2003 Group 73</span>
+    <span>Information for reference only; not medical advice.</span>
+  </footer>
+
+  <!-- The same template is reused by the Home and All Diseases pages. -->
+  <template id="disease-row-template">
+    <article class="disease-row">
+      <div class="row-number" aria-hidden="true"></div>
+      <div class="row-main">
+        <a class="row-title" href="#/"></a>
+        <div class="row-desc"></div>
+        <div class="row-meta"></div>
+      </div>
+      <a class="row-arrow" href="#/" aria-label="View disease">→</a>
+    </article>
+  </template>
+</body>
+</html>
