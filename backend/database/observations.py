@@ -7,7 +7,6 @@ measurement keys are flagged instead of silently picked or averaged.
 from contextlib import contextmanager
 import math
 import os
-import threading
 
 from fastapi import HTTPException
 
@@ -17,16 +16,8 @@ VALID_VALUE = {"$type": "number", "$gte": 0, "$lte": 1e300}
 OFFLINE = "MongoDB is not configured. Set MONGODB_URI and import the WHO observations."
 
 
-_lock = threading.Lock()
-_clients = {}
-_UNKNOWN = object()
-# Replica-set position (operation time, $clusterTime) after this process's newest
-# write. None: no writes yet. _UNKNOWN: a write position could not be recorded.
-_last_write = None
-
-
 @contextmanager
-def _client():
+def _collection():
     # Local MongoDB is the default: one command starts FastAPI once the database is running.
     # An explicitly empty MONGODB_URI disables MongoDB (e.g. during offline development).
     uri = os.getenv("MONGODB_URI", "mongodb://127.0.0.1:27017")
@@ -36,149 +27,23 @@ def _client():
     try:
         from pymongo import MongoClient
         from pymongo.errors import PyMongoError
+        from pymongo.write_concern import WriteConcern
     except ImportError as exc:
         raise HTTPException(
             503, "PyMongo is missing. Install backend/requirements.txt."
         ) from exc
-    # One long-lived client per URI: it keeps monitoring every replica-set member,
-    # so reads can go to a secondary instead of whichever node answered first.
-    with _lock:
-        client = _clients.get(uri)
-        if client is None:
-            client = _clients[uri] = MongoClient(
-                uri,
-                serverSelectionTimeoutMS=2500,
-                connectTimeoutMS=2500,
-                timeoutMS=10000,
-            )
     try:
-        yield client
-    except PyMongoError as exc:
-        raise HTTPException(503, "WHO observations database is unavailable") from exc
-
-
-def _observations(client):
-    return client[os.getenv("MONGODB_DATABASE", "disease_wiki")][
-        os.getenv("MONGODB_COLLECTION", "observations")
-    ]
-
-
-def _write_position(client):
-    """The primary's newest write as (operation time, $clusterTime).
-
-    None on a standalone server, where every read already sees every write.
-    """
-    from bson import Timestamp
-
-    hello = client.admin.command("hello")
-    if isinstance(hello, dict) and not hello.get("setName"):
-        return None
-    try:
-        position = (hello["lastWrite"]["opTime"]["ts"], hello["$clusterTime"])
-    except (KeyError, TypeError):
-        return _UNKNOWN
-    return position if isinstance(position[0], Timestamp) else _UNKNOWN
-
-
-def _record_write(position):
-    global _last_write
-    with _lock:
-        if position is None:
-            if _last_write is _UNKNOWN:
-                _last_write = None
-        elif (
-            position is _UNKNOWN
-            or not isinstance(_last_write, tuple)
-            or position[0] > _last_write[0]
-        ):
-            _last_write = position
-
-
-def _remember_write(client):
-    """Record the primary's newest write so later reads wait for secondaries."""
-    from pymongo.errors import PyMongoError
-
-    try:
-        position = _write_position(client)
-    except PyMongoError:
-        position = _UNKNOWN  # The next read asks the primary again.
-    _record_write(position)
-
-
-@contextmanager
-def _collection():
-    """Primary collection for writes, acknowledged by a journalled majority."""
-    with _client() as client:
-        if client is None:
-            yield None
-            return
-        # Imported after the offline check: PyMongo is optional without MONGODB_URI.
-        from pymongo.write_concern import WriteConcern
-
-        try:
-            yield _observations(client).with_options(
+        with MongoClient(
+            uri, serverSelectionTimeoutMS=2500, connectTimeoutMS=2500, timeoutMS=10000
+        ) as client:
+            collection = client[os.getenv("MONGODB_DATABASE", "disease_wiki")][
+                os.getenv("MONGODB_COLLECTION", "observations")
+            ]
+            yield collection.with_options(
                 write_concern=WriteConcern(w="majority", j=True)
             )
-        finally:
-            _remember_write(client)
-
-
-def _secondaries_caught_up(client, written):
-    """Whether every readable secondary has applied the write at `written`."""
-    from pymongo import ReadPreference
-    from pymongo.errors import PyMongoError
-
-    try:
-        # Positions come from heartbeats (every 2 s), so they can be slightly old.
-        # An old position can only send a read to the primary unnecessarily.
-        members = client.admin.command(
-            "replSetGetStatus", read_preference=ReadPreference.PRIMARY_PREFERRED
-        )["members"]
-        return all(
-            member["optime"]["ts"] >= written
-            for member in members
-            if member.get("state") == 2 and member.get("health") == 1
-        )
-    except (PyMongoError, KeyError, TypeError):
-        return True  # Unknown: the causally consistent session still waits.
-
-
-@contextmanager
-def _reader():
-    """Yield (collection, session) for reads served by a secondary when possible.
-
-    Secondaries are preferred once all of them have applied this process's last
-    write; until then the primary is preferred, so a read does not wait for a
-    lagging member. Either way a causally consistent session carrying that write's
-    position makes whichever member answers apply the write first.
-    """
-    with _client() as client:
-        if client is None:
-            yield None, None
-            return
-        # Imported after the offline check: PyMongo is optional without MONGODB_URI.
-        from pymongo import ReadPreference
-
-        if _last_write is _UNKNOWN:
-            # The lookup after a write failed. The primary's position now is at or
-            # after that write. Without a primary, _client() answers 503.
-            _record_write(_write_position(client))
-        last = _last_write
-        if last is _UNKNOWN:
-            yield _observations(client), None  # Primary read preference.
-            return
-        if last is None or _secondaries_caught_up(client, last[0]):
-            preference = ReadPreference.SECONDARY_PREFERRED
-        else:
-            preference = ReadPreference.PRIMARY_PREFERRED
-        collection = _observations(client).with_options(read_preference=preference)
-        if last is None:
-            yield collection, None
-            return
-        with client.start_session(causal_consistency=True) as session:
-            session.advance_cluster_time(last[1])
-            session.advance_operation_time(last[0])
-            yield collection, session
+    except PyMongoError as exc:
+        raise HTTPException(503, "WHO observations database is unavailable") from exc
 
 
 def _valid(doid, **kwargs):
@@ -189,7 +54,7 @@ def _valid(doid, **kwargs):
     }
 
 
-def _source_match(col, doids, session=None):
+def _source_match(col, doids):
     """Prefer a live WHO indicator over its dimension-poor legacy snapshot.
 
     Preserve legacy documents for recovery, but do not count them together with
@@ -206,8 +71,7 @@ def _source_match(col, doids, session=None):
                         "_id": {"doid": "$doid", "indicator_code": "$indicator_code"}
                     }
                 },
-            ],
-            session=session,
+            ]
         )
     )
     if pairs:
@@ -230,18 +94,13 @@ def _clean(value):
 
 def get_coverage(doids: list[str]) -> dict:
     """Batch homepage metadata; one aggregation for the ten featured diseases."""
-    with _reader() as (col, session):
+    with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE, "items": {}}
         rows = list(
             col.aggregate(
                 [
-                    {
-                        "$match": {
-                            **_source_match(col, doids, session),
-                            "value": VALID_VALUE,
-                        }
-                    },
+                    {"$match": {**_source_match(col, doids), "value": VALID_VALUE}},
                     {
                         "$group": {
                             "_id": "$doid",
@@ -261,7 +120,6 @@ def get_coverage(doids: list[str]) -> dict:
                     },
                 ],
                 allowDiskUse=True,
-                session=session,
             )
         )
     return {
@@ -283,11 +141,11 @@ def get_coverage(doids: list[str]) -> dict:
 
 def get_metadata(doid: str) -> dict:
     """Count source records; aggregate coverage only from usable measurements."""
-    with _reader() as (col, session):
+    with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE, "has_data": False}
-        query = _source_match(col, doid, session)
-        raw_count = col.count_documents(query, session=session)
+        query = _source_match(col, doid)
+        raw_count = col.count_documents(query)
         rows = list(
             col.aggregate(
                 [
@@ -315,7 +173,6 @@ def get_metadata(doid: str) -> dict:
                     },
                 ],
                 allowDiskUse=True,
-                session=session,
             )
         )
     if not rows:
@@ -420,7 +277,7 @@ def get_statistics(
     year=None,
     limit=20
 ) -> dict:
-    with _reader() as (col, session):
+    with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE, "items": []}
         query = {
@@ -431,14 +288,10 @@ def get_statistics(
                 location=location,
                 year=year,
             ),
-            **_source_match(col, doid, session),
+            **_source_match(col, doid),
         }
         rows = list(
-            col.aggregate(
-                _measurement_pipeline(query, limit=limit),
-                allowDiskUse=True,
-                session=session,
-            )
+            col.aggregate(_measurement_pipeline(query, limit=limit), allowDiskUse=True)
         )
     return {
         "available": True,
@@ -468,15 +321,13 @@ def get_trends(
             query["year"]["$gte"] = year_from
         if year_to is not None:
             query["year"]["$lte"] = year_to
-    with _reader() as (col, session):
+    with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE, "points": []}
-        query.update(_source_match(col, doid, session))
+        query.update(_source_match(col, doid))
         rows = list(
             col.aggregate(
-                _measurement_pipeline(query, ascending=True),
-                allowDiskUse=True,
-                session=session,
+                _measurement_pipeline(query, ascending=True), allowDiskUse=True
             )
         )
     return {
@@ -491,12 +342,12 @@ def get_trends(
 
 def get_quality(doid: str) -> dict:
     """Count missing/invalid source data and repeated dimension keys."""
-    with _reader() as (col, session):
+    with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE}
-        query = _source_match(col, doid, session)
-        total = col.count_documents(query, session=session)
-        valid = col.count_documents({**query, "value": VALID_VALUE}, session=session)
+        query = _source_match(col, doid)
+        total = col.count_documents(query)
+        valid = col.count_documents({**query, "value": VALID_VALUE})
         result = list(
             col.aggregate(
                 [
@@ -522,7 +373,6 @@ def get_quality(doid: str) -> dict:
                     },
                 ],
                 allowDiskUse=True,
-                session=session,
             )
         )
     duplicates = result[0] if result else {}
@@ -542,15 +392,15 @@ def get_quality(doid: str) -> dict:
 def get_observations(
     doid: str, *, indicator_code=None, location=None, year=None, limit=20
 ) -> dict:
-    with _reader() as (col, session):
+    with _collection() as col:
         if col is None:
             return {"available": False, "message": OFFLINE, "items": []}
         query = {
             **_valid(doid, indicator_code=indicator_code, location=location, year=year),
-            **_source_match(col, doid, session),
+            **_source_match(col, doid),
         }
         rows = list(
-            col.find(query, {"_id": 0}, session=session)
+            col.find(query, {"_id": 0})
             .sort([("year", -1), ("indicator_code", 1), ("location", 1)])
             .limit(limit)
         )

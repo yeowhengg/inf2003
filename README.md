@@ -329,187 +329,88 @@ Place the team's original exports at these paths (they are Git-ignored):
 - `nosql/disease_wiki.observations.json`
 
 ```bash
-docker compose build backend
-docker compose up -d --wait --wait-timeout 360 postgres-replica mongo-replication-init
-docker compose stop backend
-docker compose run --rm data-import
-docker compose up -d backend
+docker compose run --rm --build data-import
+docker compose up -d --wait
 ```
 
-The `data-import` service is a one-time setup command, excluded from ordinary
-`docker compose up` by its `setup` profile. It mounts both exports read-only;
-they are not baked into the backend image.
+The first command starts PostgreSQL and MongoDB, waits until both are healthy and
+imports the exports (60 diseases and 251,775 observations). The second starts
+the wiki. Run the import while the backend is stopped.
 
-For an empty PostgreSQL database, it removes the original dump's database
-drop/create/reconnect commands and ownership statements in memory. Tables,
-constraints and data are imported into the already-created `disease_wiki`
-database in one transaction, owned by `2003`. This avoids the Windows locale
-and preserves the original file. It then adds the application's recovery tables.
-
-MongoDB documents are loaded into a uniquely named staging collection. After
-the complete file and indexes are loaded, the collection is renamed to
-`disease_wiki.observations` without replacing an existing collection. The original
-export contains 251,775 documents. The compound disease/indicator/location/year
-index is non-unique because repeated dimension combinations exist in the source.
-
-Rerunning setup preserves an existing complete SQL schema and a populated MongoDB
-collection, and ensures the recovery tables and MongoDB indexes exist. It does
-not refresh existing data from the exports. An incomplete SQL schema or an
-existing empty MongoDB target collection requires manual inspection. Keep the
-backend stopped during import. PostgreSQL and MongoDB import separately; if the
-second step fails, fix the cause and rerun the setup command. No database volume
-needs to be deleted.
+The import only fills empty databases. Rerunning it keeps existing data and does
+not refresh it from the exports. If it stops partway, fix the cause and run it
+again; no volume needs to be deleted.
 
 #### Normal startup and verification
 
 ```bash
-docker compose up -d --build --wait --wait-timeout 360
+docker compose up -d --build --wait
 docker compose ps
 docker compose logs -f backend
 ```
 
 ```bash
-docker compose exec postgres-primary psql -U 2003 -d disease_wiki -c "SELECT count(*) FROM diseases;"
-docker compose exec mongo1 mongosh 'mongodb://mongo1:27017,mongo2:27017,mongo3:27017/disease_wiki?replicaSet=rs0' --quiet --eval 'print(db.observations.countDocuments({}))'
+docker compose exec postgres psql -U 2003 -d disease_wiki -c "SELECT count(*) FROM diseases;"
+docker compose exec mongo mongosh disease_wiki --quiet --eval 'print(db.observations.countDocuments({}))'
 ```
 
-#### Automated replication
+#### Services
 
-Normal startup creates seven long-running services: `backend`, `postgres-primary`,
-`postgres-replica`, `mongo1`, `mongo2`, `mongo3`, and `watchdog`. Two short-lived
-setup services also appear in Docker Desktop; **Exited (0)** is their successful
-final state.
+- `backend`: the FastAPI server for the website and the API, published on
+  `127.0.0.1:7777`.
+- `postgres`: one PostgreSQL 18 server holding the reference data.
+- `mongo`: one MongoDB 8.0 server holding the WHO observations.
+- `watchdog` (container `inf2003-healthcheck`): restarts a container that is
+  running but unhealthy.
 
-- `postgres-replication-init` connects to the running primary and creates/updates
-  the `replicator` login and `wiki_replica` physical replication slot. This works
-  on existing volumes as well as fresh ones; it does not depend on initdb scripts.
-- `postgres-replica` takes a base backup only when its own data directory is empty,
-  then streams WAL from the primary. It runs with the primary's exact server
-  settings and `pg_hba.conf` (one shared command in `compose.yaml`). The primary's
-  data volume is never copied over or cleared by setup.
-- On startup, an existing standby is checked against the primary. If the primary
-  was re-initialised (for example, its volume was deleted) or the slot lost WAL the
-  standby needed, the old copy is moved to
-  `/var/lib/postgresql/18/stale-replica-<timestamp>` in the replica volume and a
-  fresh clone is taken automatically. Delete those directories once unneeded:
-  `docker compose exec postgres-replica sh -c 'rm -rf /var/lib/postgresql/18/stale-replica-*'`.
-- `mongo-replication-init` initializes `rs0` from the existing `mongo1` data, adds
-  missing members one at a time, and waits for synchronization. Existing replica
-  sets are preserved, including an elected primary on `mongo2` or `mongo3`; setup
-  never forces a reconfiguration or removes members.
-- The backend and importer wait for MongoDB initialization. The replica-set URI
-  lets their driver discover the current MongoDB primary automatically.
+Each database has its own named volume, and database ports are internal to the
+Compose network.
 
-Each database member has its own named volume. Database ports are internal to
-the Compose network. MongoDB members retain the Linux kernel allocator workaround
-used by this local Docker Desktop setup.
+#### Durability and recovery
 
-Run the repeatable integration check after startup:
+There is one copy of each database and no replication or failover.
 
-```bash
-docker compose run --rm --no-deps data-import python /setup/verify_replication.py
-```
+- **Committed data survives a crash.** PostgreSQL writes every commit to its
+  write-ahead log before confirming it (`fsync=on`, `synchronous_commit=on`, the
+  defaults) and replays that log after a crash, discarding unfinished
+  transactions. MongoDB confirms the application's writes only once they are in
+  its journal (`w: "majority", j: true`) and recovers from it.
+- **A crashed server is restarted.** `restart: unless-stopped` makes Docker start
+  a container again when its process exits. In the crash test below each
+  database answered again in about a second.
+- **A hung server is restarted.** Docker does not restart a container whose
+  process is still running, so the watchdog restarts any container whose health
+  check keeps failing. In the test below a frozen database answered again about
+  30 to 65 s later; the longer time is for a server that had only just started,
+  because failed checks in its first 30 s are not counted.
+  The watchdog mounts `/var/run/docker.sock`, which gives it control of the
+  Docker engine; `docker compose stop watchdog` turns it off.
 
-It creates unique temporary SQL/MongoDB test objects, verifies insert and delete
-propagation, confirms replicas reject writes, compares imported record counts,
-and removes its test objects. It does not alter disease or observation records.
+The backend reconnects by itself. While a database is down, requests that need it
+fail. A lost volume or a lost machine loses the data. Transaction safety is as
+described under [Transaction safety (ACID scope)](#transaction-safety-acid-scope).
 
-The Docker integration suite in `tests/test_docker_setup.py` also checks service
-health, successful bootstrap exits, and the wiki's access to imported data:
+#### Docker tests
+
+Both need the stack running with the data imported, and only Python's standard
+library and the Docker CLI on the host. They are skipped unless their variable is
+set (in PowerShell: `$env:RUN_DOCKER_TESTS = '1'`, then the `python` command).
 
 ```bash
 RUN_DOCKER_TESTS=1 python3 -m unittest discover -s tests -p 'test_docker_setup.py' -v
+RUN_DOCKER_CRASH_TESTS=1 python3 -m unittest discover -s tests -p 'test_docker_durability.py' -v
 ```
 
-For PowerShell, set `$env:RUN_DOCKER_TESTS = '1'`, then run
-`python -m unittest discover -s tests -p 'test_docker_setup.py' -v`.
-Start the stack and import data before running these tests. They require only
-Python's standard library and the Docker CLI on the host; database checks run
-inside the existing image. They skip during ordinary test discovery unless
-`RUN_DOCKER_TESTS=1` is set. When enabled, missing/unhealthy services fail the test
-rather than being skipped. The tests do not start/stop services or reset data.
-
-Inspect replication directly:
-
-```bash
-docker compose exec postgres-primary psql -U 2003 -d disease_wiki -c "SELECT application_name, state, sync_state FROM pg_stat_replication;"
-docker compose exec postgres-replica psql -U 2003 -d disease_wiki -c "SELECT pg_is_in_recovery(), count(*) FROM diseases;"
-docker compose exec mongo1 mongosh 'mongodb://mongo1:27017,mongo2:27017,mongo3:27017/?replicaSet=rs0' --quiet --eval 'printjson(rs.status().members.map(m => ({name:m.name,state:m.stateStr})))'
-```
-
-PostgreSQL replication is **asynchronous**; acknowledged writes can be lost if the
-primary's data is lost before they are replicated. The slot retains at most
-approximately 1 GB of WAL (enforced at checkpoints). A standby that falls further
-behind stops streaming, and the watchdog restarts it so that it reclones.
-MongoDB has automatic elections, and
-the application's writes request majority acknowledgement with journaling.
-Replication does not create an atomic transaction spanning the two databases.
-
-**Failover (known limitation).** MongoDB elects a new primary by itself, and the
-backend follows it. PostgreSQL has no failover:
-
-- While `postgres-primary` is down, every `GET /api/diseases...` endpoint still
-  answers from the standby. Imports, edits and deletions fail with HTTP 500.
-- Writes work again once the primary is back (`docker compose start postgres-primary`;
-  after a crash Docker restarts it). The standby reconnects by itself.
-- Do not promote the standby with `pg_promote()`. The backend writes only to
-  `postgres-primary`, so writes would still fail; the old primary would return as a
-  second writable server holding different data; and a promoted `postgres-replica`
-  container refuses to start again.
-
-**Health checks.** `docker compose ps` shows `backend` as healthy once the API is
-listening, so `up --wait` returns a usable wiki. That check does not query the
-databases. `postgres-replica` is healthy while it is streaming from the primary and
-shows unhealthy about 15 s after streaming stops; its first clone has 180 s to
-finish. A MongoDB member is healthy as a primary, as a secondary less than 60 s
-behind the primary, or while it is still copying its data; a removed or recovering
-member, or a secondary further behind, shows unhealthy after about 50 s.
-
-**Watchdog.** Docker Compose reports unhealthy containers but restarts a container
-only when its process exits. The `watchdog` service (`docker/watchdog.sh`, shown as
-the container `inf2003-healthcheck`) checks every 5 s and restarts unhealthy containers that carry the label
-`watchdog.restart`: the backend and all five database members. This covers a server
-that hangs while its process keeps running.
-
-- `postgres-replica` is restarted only while `postgres-primary` is healthy, and only
-  if it is still unhealthy 20 s later. During a primary outage it is left running,
-  because it is serving the reads; once the primary is back it normally reconnects
-  by itself. A restart is what makes it reclone after the primary was
-  re-initialised or the slot lost WAL (see above).
-- The watchdog mounts `/var/run/docker.sock`, which gives that container control
-  of the Docker engine. Stop it with `docker compose stop watchdog` to keep an
-  unhealthy container untouched while you inspect it.
-
-**Read routing.** Every `GET /api/diseases...` endpoint reads PostgreSQL from the
-standby (`DATABASE_READ_URL`) and MongoDB from a secondary (`secondaryPreferred`).
-Writes, and reads that lock or validate rows during a write, use the primaries.
-Responses carry `X-Database-Read: replica` or `primary` to show which SQL server
-answered.
-
-Reads never return data older than the backend's own last write. After each commit
-the backend records the primary's WAL position; a standby read waits up to 0.5 s
-for `pg_last_wal_replay_lsn()` to reach it, otherwise the request reads the
-primary. While the standby stays behind, later reads check it once without
-waiting and use the primary until it has caught up. If the standby is unreachable
-or is no longer in recovery (it was promoted), reads use the primary for 30 s
-before checking it again. If the WAL position could not be read after a commit, the
-next read asks the primary for its current position instead.
-
-WAL positions restart when the primary is re-initialised, so the backend records
-the primary's system identifier with each position. Once the standby has recloned
-from a re-initialised primary, reads return to it without a backend restart. A
-standby that still holds the old primary's data is not read after the backend has
-written to the new one.
-
-MongoDB reads prefer a secondary only when `replSetGetStatus` shows that every
-secondary has applied the last write; otherwise they prefer the primary, so a
-lagging secondary does not delay them. That status is refreshed by heartbeats, so
-reads also use the primary for up to about 2 s after each write. Both cases use a causally consistent session
-carrying the last write's operation time, so whichever member answers has applied
-that write. If that operation time could not be read after a write (for example
-during an election), the next read asks the primary for its current one. This
-tracking is per backend process (one Uvicorn worker here); writes
-made outside the API reach the replicas asynchronously.
+- The first checks that the wiki serves imported data from both databases. It
+  changes nothing.
+- The second kills each database server with SIGKILL, waits for Docker to restart
+  it, and checks that a saved record is still there, that PostgreSQL discarded an
+  unfinished transaction, and that the wiki works again without a backend
+  restart. Each database is down for about a second. It then freezes each
+  server with SIGSTOP and checks that the watchdog restarts it, which takes
+  about a minute per database. It writes only to its own temporary schema and
+  collection, and it sends the signals from a short-lived privileged helper
+  container.
 
 Use `docker compose down` to stop the project; named volumes retain the data.
 `docker compose down -v` deletes those volumes and their imported/edited data.
