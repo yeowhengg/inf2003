@@ -1,14 +1,36 @@
 # Disease Wiki (INF2003 Group 73)
 
-Minimal, framework-free wiki frontend with a **single FastAPI server**, PostgreSQL disease information, and MongoDB WHO observations. Disease search and reference imports use Python's standard library. No npm packages, frontend build step, containers, or Docker Compose are required.
+Minimal, framework-free wiki frontend with a **single FastAPI server**, PostgreSQL disease information, and MongoDB WHO observations. Disease search and reference imports use Python's standard library. No npm packages or frontend build step are required.
+
+There are two ways to run it:
+
+- **With Docker (quickest):** one script starts PostgreSQL, MongoDB and the wiki, and imports the data. See [Quick start with Docker](#quick-start-with-docker).
+- **Without Docker:** run the server with Python against PostgreSQL and MongoDB servers you install yourself. See [Setup without Docker](#setup-without-docker).
+
+## Quick start with Docker
+
+1. Install Docker and make sure it is running (see [Prerequisites](#prerequisites)).
+2. Put the team's two database exports at `sql/disease_wiki.sql` and `nosql/disease_wiki.observations.json`.
+3. From the project root, run:
+
+```bash
+./start.sh
+```
+
+The first run imports the data and takes about a minute; later runs take a few seconds. Then open http://localhost:7777/wiki. Stop with `docker compose down`; the data is kept.
+
+`start.sh` is a bash script: on Windows use WSL or Git Bash, or the two commands under [The Docker commands](#the-docker-commands). Details are in the [Docker](#docker) section.
 
 ## Folder structure
 
 ```text
 project/
+├── start.sh                     # Starts the wiki in Docker; imports data on first run
+├── compose.yaml                 # Docker services: backend, postgres, mongo, watchdog
 ├── backend/
 │   ├── main.py                  # Single FastAPI server for website and APIs
 │   ├── import_disease.py        # Disease Ontology / MedlinePlus reference imports
+│   ├── Dockerfile               # Image for the backend and the data import
 │   ├── database/
 │   │   ├── db.py                # PostgreSQL connection / SQLAlchemy
 │   │   └── observations.py      # MongoDB aggregation and metadata
@@ -16,6 +38,8 @@ project/
 │   ├── routers/data.py
 │   ├── schemas/disease_schema.py
 │   └── requirements.txt
+├── docker/
+│   └── import_data.py           # One-time import of the exports into Docker databases
 ├── frontend/
 │   ├── index.html
 │   ├── app.js
@@ -24,13 +48,14 @@ project/
 │   └── disease_wiki.observations.json
 ├── sql/
 │   └── disease_wiki.sql
+├── tests/                       # unittest checks; Docker tests are opt-in
 ├── .gitignore
 └── README.md
 ```
 
 The original ETL scripts and database exports are preserved. `tests/test_import.py` contains focused checks using Python's built-in unittest module.
 
-## First-time application setup
+## Setup without Docker
 
 Requires Python 3.10+, PostgreSQL with the original `disease_wiki` tables and records imported, and MongoDB with the observation collection imported (see below). Database servers are separate prerequisites; running FastAPI does not install/start the database services.
 
@@ -100,7 +125,7 @@ uses temporary SQLite data and simulated services; `[REAL PostgreSQL]` and
 `[REAL MongoDB]` identify the optional running-database checks. Verified messages
 are printed after the corresponding assertions pass. The final unittest result
 still determines whether the whole test passed. Reconnect checks do not test
-server crash recovery.
+server crash recovery; the [Docker tests](#docker-tests) do.
 
 ## Edit and delete diseases
 
@@ -317,37 +342,47 @@ docker version
 docker compose version
 ```
 
-### Docker Commands
-Run these commands from the project root, where `compose.yaml` is located.
-All services belong to the `inf2003` Compose project.
+### Running with Docker
 
-#### First-time database import
-
-Place the team's original exports at these paths (they are Git-ignored):
+Place the team's original exports at these paths (they are Git-ignored), then run
+the startup script from the project root:
 
 - `sql/disease_wiki.sql`
 - `nosql/disease_wiki.observations.json`
 
 ```bash
-docker compose run --rm --build data-import
-docker compose up -d --wait
+./start.sh
 ```
 
-The first command starts PostgreSQL and MongoDB, waits until both are healthy and
-imports the exports (60 diseases and 251,775 observations). The second starts
-the wiki. Run the import while the backend is stopped.
+`start.sh` starts the databases, imports the exports if the databases are empty
+(60 diseases and 251,775 observations, about a minute), then starts the wiki at
+http://localhost:7777/wiki. Run it again any time to start the wiki; existing
+data is kept and not refreshed from the exports.
 
-The import only fills empty databases. Rerunning it keeps existing data and does
-not refresh it from the exports. If it stops partway, fix the cause and run it
-again; no volume needs to be deleted.
+It is a bash script. On Windows, run it from WSL or Git Bash, or use the two
+Docker commands below from PowerShell.
 
-#### Normal startup and verification
+**Coming from the earlier replica setup?** Pull, then run `./start.sh`. It removes
+that setup's containers and imports the data into the new databases. The old
+data volumes are left in place and are no longer used, so edits made in the old
+setup are not carried over; the script prints the command that deletes them.
+
+#### The Docker commands
+
+Run these from the project root, where `compose.yaml` is located. All services
+belong to the `inf2003` Compose project.
 
 ```bash
-docker compose up -d --build --wait
+docker compose run --rm --build data-import   # first run: import into empty databases
+docker compose up -d --build --wait           # start the wiki
 docker compose ps
 docker compose logs -f backend
+docker compose down                           # stop; named volumes keep the data
+docker compose down -v                        # stop and delete the data
 ```
+
+Run the import while the backend is stopped. It only fills empty databases; if
+it stops partway, fix the cause and run it again.
 
 ```bash
 docker compose exec postgres psql -U 2003 -d disease_wiki -c "SELECT count(*) FROM diseases;"
@@ -411,9 +446,6 @@ RUN_DOCKER_CRASH_TESTS=1 python3 -m unittest discover -s tests -p 'test_docker_d
   about a minute per database. It writes only to its own temporary schema and
   collection, and it sends the signals from a short-lived privileged helper
   container.
-
-Use `docker compose down` to stop the project; named volumes retain the data.
-`docker compose down -v` deletes those volumes and their imported/edited data.
 
 Wiki: http://localhost:7777/wiki
 

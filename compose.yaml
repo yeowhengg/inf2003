@@ -69,6 +69,8 @@ services:
       GLIBC_TUNABLES: glibc.pthread.rseq=1
     volumes:
       - mongo-data:/data/db
+      # Named so that stopping and starting does not leave an unnamed volume behind.
+      - mongo-config:/data/configdb
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping: 1}).ok ? 0 : 1)"]
       interval: 5s
@@ -103,3 +105,4 @@ services:
 volumes:
   postgres-data:
   mongo-data:
+  mongo-config:
