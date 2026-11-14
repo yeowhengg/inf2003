@@ -5,14 +5,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements.txt /app/backend/requirements.txt
+RUN pip install --no-cache-dir -r /app/backend/requirements.txt
 
 RUN useradd --create-home appuser
 
-COPY . .
+COPY backend/ /app/backend/
+COPY frontend/ /app/frontend/
+COPY ETL/ /app/ETL/
 
 USER appuser
+WORKDIR /app/backend
 
 EXPOSE 7777
 

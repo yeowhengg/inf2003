@@ -1,7 +1,158 @@
+name: inf2003
+
 services:
   backend:
-    build:
-      context: ./backend
+    image: inf2003-backend
+    build: &backend-build
+      context: .
+      dockerfile: backend/Dockerfile
     ports:
       - "127.0.0.1:7777:7777"
+    environment: &database-environment
+      DATABASE_URL: postgresql+psycopg2://2003:ilove2003@postgres-primary:5432/disease_wiki
+      DATABASE_READ_URL: postgresql+psycopg2://2003:ilove2003@postgres-replica:5432/disease_wiki
+      MONGODB_URI: mongodb://mongo1:27017,mongo2:27017,mongo3:27017/disease_wiki?replicaSet=rs0
+      MONGODB_DATABASE: disease_wiki
+      MONGODB_COLLECTION: observations
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      mongo-replication-init:
+        condition: service_completed_successfully
     restart: unless-stopped
+
+  data-import:
+    profiles: [setup]
+    image: inf2003-backend
+    build: *backend-build
+    environment: *database-environment
+    working_dir: /app/backend
+    command: ["python", "/setup/import_data.py"]
+    volumes:
+      - ./docker:/setup:ro
+      - ./sql:/imports/sql:ro
+      - ./nosql:/imports/nosql:ro
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      mongo-replication-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  postgres-primary:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: "2003"
+      POSTGRES_PASSWORD: ilove2003
+      POSTGRES_DB: disease_wiki
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_slot_wal_keep_size=1GB
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+    volumes:
+      - postgres-primary-data:/var/lib/postgresql
+      - ./docker/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U 2003 -d disease_wiki"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  postgres-replication-init:
+    image: postgres:18
+    environment:
+      PGHOST: postgres-primary
+      PGUSER: "2003"
+      PGPASSWORD: ilove2003
+      PGDATABASE: disease_wiki
+      REPLICATION_PASSWORD: ilove2003
+    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/setup/replication.sql"]
+    volumes:
+      - ./docker/postgres/replication.sql:/setup/replication.sql:ro
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    restart: "no"
+
+  postgres-replica:
+    image: postgres:18
+    entrypoint: ["sh", "/setup/start-replica.sh"]
+    environment:
+      PGDATA: /var/lib/postgresql/18/docker
+      PGPASSWORD: ilove2003
+    volumes:
+      - postgres-replica-data:/var/lib/postgresql
+      - ./docker/postgres/start-replica.sh:/setup/start-replica.sh:ro
+    depends_on:
+      postgres-replication-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          psql -U 2003 -d disease_wiki -Atc
+          "SELECT pg_is_in_recovery() AND EXISTS
+          (SELECT FROM pg_stat_wal_receiver WHERE status = 'streaming')"
+          | grep -qx t
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  mongo1: &mongo-node
+    image: mongo:8.0
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    environment:
+      # Temporary workaround for the MongoDB allocator bug on Linux 6.19–7.0.13.
+      GLIBC_TUNABLES: glibc.pthread.rseq=1
+    volumes:
+      - mongo1-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping: 1}).ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  mongo2:
+    <<: *mongo-node
+    volumes:
+      - mongo2-data:/data/db
+
+  mongo3:
+    <<: *mongo-node
+    volumes:
+      - mongo3-data:/data/db
+
+  mongo-replication-init:
+    image: mongo:8.0
+    command: ["mongosh", "--nodb", "--quiet", "--file", "/setup/init-replica-set.js"]
+    volumes:
+      - ./docker/mongo/init-replica-set.js:/setup/init-replica-set.js:ro
+    depends_on:
+      mongo1:
+        condition: service_healthy
+      mongo2:
+        condition: service_healthy
+      mongo3:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  postgres-primary-data:
+  postgres-replica-data:
+  mongo1-data:
+  mongo2-data:
+  mongo3-data:

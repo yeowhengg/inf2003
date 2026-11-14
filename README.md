@@ -318,16 +318,135 @@ docker compose version
 ```
 
 ### Docker Commands
-Run this from project root where compose.yaml is located:
-docker compose up -d --build | Starts backend
+Run these commands from the project root, where `compose.yaml` is located.
+All services belong to the `inf2003` Compose project.
 
-run "docker compose up -d --build" to apply code changes too
+#### First-time database import
 
-docker compose ps | container status
-docker compose logs -f backend | backend logs
-docker compose down | stop backend
+Place the team's original exports at these paths (they are Git-ignored):
 
+- `sql/disease_wiki.sql`
+- `nosql/disease_wiki.observations.json`
 
-Backend URLs:
-App: http://localhost:7777/
-Docs: http://localhost:7777/docs
+```bash
+docker compose build backend
+docker compose up -d --wait --wait-timeout 360 postgres-replica mongo-replication-init
+docker compose stop backend
+docker compose run --rm data-import
+docker compose up -d backend
+```
+
+The `data-import` service is a one-time setup command, excluded from ordinary
+`docker compose up` by its `setup` profile. It mounts both exports read-only;
+they are not baked into the backend image.
+
+For an empty PostgreSQL database, it removes the original dump's database
+drop/create/reconnect commands and ownership statements in memory. Tables,
+constraints and data are imported into the already-created `disease_wiki`
+database in one transaction, owned by `2003`. This avoids the Windows locale
+and preserves the original file. It then adds the application's recovery tables.
+
+MongoDB documents are loaded into a uniquely named staging collection. After
+the complete file and indexes are loaded, the collection is renamed to
+`disease_wiki.observations` without replacing an existing collection. The original
+export contains 251,775 documents. The compound disease/indicator/location/year
+index is non-unique because repeated dimension combinations exist in the source.
+
+Rerunning setup preserves an existing complete SQL schema and a populated MongoDB
+collection, and ensures the recovery tables and MongoDB indexes exist. It does
+not refresh existing data from the exports. An incomplete SQL schema or an
+existing empty MongoDB target collection requires manual inspection. Keep the
+backend stopped during import. PostgreSQL and MongoDB import separately; if the
+second step fails, fix the cause and rerun the setup command. No database volume
+needs to be deleted.
+
+#### Normal startup and verification
+
+```bash
+docker compose up -d --build --wait --wait-timeout 360
+docker compose ps
+docker compose logs -f backend
+```
+
+```bash
+docker compose exec postgres-primary psql -U 2003 -d disease_wiki -c "SELECT count(*) FROM diseases;"
+docker compose exec mongo1 mongosh 'mongodb://mongo1:27017,mongo2:27017,mongo3:27017/disease_wiki?replicaSet=rs0' --quiet --eval 'print(db.observations.countDocuments({}))'
+```
+
+#### Automated replication
+
+Normal startup creates six long-running services: `backend`, `postgres-primary`,
+`postgres-replica`, `mongo1`, `mongo2`, and `mongo3`. Two short-lived setup services
+also appear in Docker Desktop; **Exited (0)** is their successful final state.
+
+- `postgres-replication-init` connects to the running primary and creates/updates
+  the `replicator` login and `wiki_replica` physical replication slot. This works
+  on existing volumes as well as fresh ones; it does not depend on initdb scripts.
+- `postgres-replica` takes a base backup only when its own data directory is empty,
+  then streams WAL from the primary. Its health check verifies recovery mode and
+  an active streaming receiver. The primary's data volume is never copied over or
+  cleared by setup.
+- `mongo-replication-init` initializes `rs0` from the existing `mongo1` data, adds
+  missing members one at a time, and waits for synchronization. Existing replica
+  sets are preserved, including an elected primary on `mongo2` or `mongo3`; setup
+  never forces a reconfiguration or removes members.
+- The backend and importer wait for MongoDB initialization. The replica-set URI
+  lets their driver discover the current MongoDB primary automatically.
+
+Each database member has its own named volume. Database ports are internal to
+the Compose network. MongoDB members retain the Linux kernel allocator workaround
+used by this local Docker Desktop setup.
+
+Run the repeatable integration check after startup:
+
+```bash
+docker compose run --rm --no-deps data-import python /setup/verify_replication.py
+```
+
+It creates unique temporary SQL/MongoDB test objects, verifies insert and delete
+propagation, confirms replicas reject writes, compares imported record counts,
+and removes its test objects. It does not alter disease or observation records.
+
+The Docker integration suite in `tests/test_docker_setup.py` also checks service
+health, successful bootstrap exits, and the wiki's access to imported data:
+
+```bash
+RUN_DOCKER_TESTS=1 python3 -m unittest discover -s tests -p 'test_docker_setup.py' -v
+```
+
+For PowerShell, set `$env:RUN_DOCKER_TESTS = '1'`, then run
+`python -m unittest discover -s tests -p 'test_docker_setup.py' -v`.
+Start the stack and import data before running these tests. They require only
+Python's standard library and the Docker CLI on the host; database checks run
+inside the existing image. They skip during ordinary test discovery unless
+`RUN_DOCKER_TESTS=1` is set. When enabled, missing/unhealthy services fail the test
+rather than being skipped. The tests do not start/stop services or reset data.
+
+Inspect replication directly:
+
+```bash
+docker compose exec postgres-primary psql -U 2003 -d disease_wiki -c "SELECT application_name, state, sync_state FROM pg_stat_replication;"
+docker compose exec postgres-replica psql -U 2003 -d disease_wiki -c "SELECT pg_is_in_recovery(), count(*) FROM diseases;"
+docker compose exec mongo1 mongosh 'mongodb://mongo1:27017,mongo2:27017,mongo3:27017/?replicaSet=rs0' --quiet --eval 'printjson(rs.status().members.map(m => ({name:m.name,state:m.stateStr})))'
+```
+
+PostgreSQL replication is **asynchronous** with manual promotion; acknowledged
+writes can be lost if the primary fails before replication. The slot retains at
+most approximately 1 GB of WAL (enforced at checkpoints). If a standby falls
+behind retained WAL, inspect/rebuild that standby explicitly; setup refuses to
+erase existing replica data automatically. MongoDB has automatic elections, and
+the application's writes request majority acknowledgement with journaling.
+Replication does not create an atomic transaction spanning the two databases.
+
+**Application read routing is a separate step.** `DATABASE_READ_URL` points to
+the PostgreSQL standby for verification and future reporting queries. The current
+SQLAlchemy code still uses `DATABASE_URL`; MongoDB reads still use the driver's
+default primary preference. Route lag-tolerant reports to replicas explicitly,
+keeping transactional reads, validation and read-after-write flows on primaries.
+
+Use `docker compose down` to stop the project; named volumes retain the data.
+`docker compose down -v` deletes those volumes and their imported/edited data.
+
+Wiki: http://localhost:7777/wiki
+
+API docs: http://localhost:7777/docs
