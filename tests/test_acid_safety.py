@@ -218,8 +218,12 @@ class TransactionTests(unittest.TestCase):
         )
         with patch.dict(
             os.environ, {"MONGODB_URI": "mongodb://127.0.0.1:27017"}
-        ), patch("pymongo.MongoClient") as factory:
-            client = factory.return_value.__enter__.return_value
+        ), patch("pymongo.MongoClient") as factory, patch.dict(
+            observations._clients, clear=True
+        ), patch.object(
+            observations, "_last_write", None
+        ):
+            client = factory.return_value
             collection = client.__getitem__.return_value.__getitem__.return_value
             collection.with_options.return_value = collection
             with observations._collection() as actual:

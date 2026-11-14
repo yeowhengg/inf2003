@@ -71,8 +71,7 @@ class DockerSetupTests(unittest.TestCase):
                     self.assertEqual(state["ExitCode"], 0)
                 else:
                     self.assertEqual(state["Status"], "running")
-                    if name in databases:
-                        self.assertEqual(state.get("Health", {}).get("Status"), "healthy")
+                    self.assertEqual(state.get("Health", {}).get("Status"), "healthy")
 
     def test_wiki_serves_imported_database_data(self):
         # Exercise the running API from inside its container without assuming
@@ -98,6 +97,38 @@ class DockerSetupTests(unittest.TestCase):
             assert get(path + '/metadata')['available'], 'MongoDB is unavailable'
             assert isinstance(get('/api/diseases/pending-cleanup')['items'], list)
         """))
+
+    def secondary_aggregates(self):
+        # Aggregations served by MongoDB secondaries; only API reads cause these.
+        output = self.compose("exec", "-T", "mongo1", "mongosh", "--quiet", "--eval", textwrap.dedent("""
+            const total = rs.status().members.filter(m => m.state === 2)
+              .map(m => new Mongo(m.name + '/?directConnection=true').getDB('admin')
+                .serverStatus().metrics.commands.aggregate.total)
+              .reduce((a, b) => a + Number(b), 0);
+            print(total);
+        """))
+        return int(output.strip().splitlines()[-1])
+
+    def test_api_reads_use_postgres_standby_and_mongo_secondaries(self):
+        before = self.secondary_aggregates()
+        self.compose("exec", "-T", "backend", "python", "-c", textwrap.dedent("""
+            import json
+            from urllib.request import urlopen
+
+            def get(path):
+                with urlopen('http://127.0.0.1:7777/api/diseases' + path, timeout=30) as response:
+                    source = response.headers['X-Database-Read']
+                    assert source == 'replica', f'{path} read from {source}'
+                    return json.load(response)
+
+            disease = get('')['items'][0]
+            for suffix in ('', '/metadata', '/quality'):
+                get('/' + str(disease['disease_id']) + suffix)
+        """))
+        self.assertGreater(
+            self.secondary_aggregates(), before,
+            "MongoDB API reads did not reach a secondary",
+        )
 
     def verify_replication(self, function):
         # Share the existing real-engine checks with the standalone CLI, so

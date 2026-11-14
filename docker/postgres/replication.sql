@@ -17,10 +17,16 @@ DO $$
 BEGIN
   IF EXISTS (
     SELECT FROM pg_replication_slots
-    WHERE slot_name = 'wiki_replica'
-      AND (slot_type <> 'physical' OR wal_status = 'lost')
+    WHERE slot_name = 'wiki_replica' AND slot_type <> 'physical'
   ) THEN
-    RAISE EXCEPTION 'wiki_replica slot is incompatible or lost WAL; inspect and rebuild the standby explicitly';
+    RAISE EXCEPTION 'wiki_replica is not a physical slot; inspect it before starting the standby';
+  END IF;
+  -- A lost slot is rebuilt by start-replica.sh, which also reclones the standby.
+  IF EXISTS (
+    SELECT FROM pg_replication_slots
+    WHERE slot_name = 'wiki_replica' AND wal_status = 'lost'
+  ) THEN
+    RAISE NOTICE 'wiki_replica lost WAL; the standby will reclone on startup';
   END IF;
 END
 $$;

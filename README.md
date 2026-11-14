@@ -383,9 +383,15 @@ also appear in Docker Desktop; **Exited (0)** is their successful final state.
   the `replicator` login and `wiki_replica` physical replication slot. This works
   on existing volumes as well as fresh ones; it does not depend on initdb scripts.
 - `postgres-replica` takes a base backup only when its own data directory is empty,
-  then streams WAL from the primary. Its health check verifies recovery mode and
-  an active streaming receiver. The primary's data volume is never copied over or
-  cleared by setup.
+  then streams WAL from the primary. It runs with the primary's exact server
+  settings and `pg_hba.conf` (one shared command in `compose.yaml`). The primary's
+  data volume is never copied over or cleared by setup.
+- On startup, an existing standby is checked against the primary. If the primary
+  was re-initialised (for example, its volume was deleted) or the slot lost WAL the
+  standby needed, the old copy is moved to
+  `/var/lib/postgresql/18/stale-replica-<timestamp>` in the replica volume and a
+  fresh clone is taken automatically. Delete those directories once unneeded:
+  `docker compose exec postgres-replica sh -c 'rm -rf /var/lib/postgresql/18/stale-replica-*'`.
 - `mongo-replication-init` initializes `rs0` from the existing `mongo1` data, adds
   missing members one at a time, and waits for synchronization. Existing replica
   sets are preserved, including an elected primary on `mongo2` or `mongo3`; setup
@@ -430,19 +436,53 @@ docker compose exec postgres-replica psql -U 2003 -d disease_wiki -c "SELECT pg_
 docker compose exec mongo1 mongosh 'mongodb://mongo1:27017,mongo2:27017,mongo3:27017/?replicaSet=rs0' --quiet --eval 'printjson(rs.status().members.map(m => ({name:m.name,state:m.stateStr})))'
 ```
 
-PostgreSQL replication is **asynchronous** with manual promotion; acknowledged
-writes can be lost if the primary fails before replication. The slot retains at
-most approximately 1 GB of WAL (enforced at checkpoints). If a standby falls
-behind retained WAL, inspect/rebuild that standby explicitly; setup refuses to
-erase existing replica data automatically. MongoDB has automatic elections, and
+PostgreSQL replication is **asynchronous**; acknowledged writes can be lost if the
+primary's data is lost before they are replicated. The slot retains at most
+approximately 1 GB of WAL (enforced at checkpoints). A standby that falls further
+behind recovers on its next start: `docker compose restart postgres-replica`.
+MongoDB has automatic elections, and
 the application's writes request majority acknowledgement with journaling.
 Replication does not create an atomic transaction spanning the two databases.
 
-**Application read routing is a separate step.** `DATABASE_READ_URL` points to
-the PostgreSQL standby for verification and future reporting queries. The current
-SQLAlchemy code still uses `DATABASE_URL`; MongoDB reads still use the driver's
-default primary preference. Route lag-tolerant reports to replicas explicitly,
-keeping transactional reads, validation and read-after-write flows on primaries.
+**Failover (known limitation).** MongoDB elects a new primary by itself, and the
+backend follows it. PostgreSQL has no failover:
+
+- While `postgres-primary` is down, every `GET /api/diseases...` endpoint still
+  answers from the standby. Imports, edits and deletions fail with HTTP 500.
+- Writes work again once the primary is back (`docker compose start postgres-primary`;
+  after a crash Docker restarts it). The standby reconnects by itself.
+- Do not promote the standby with `pg_promote()`. The backend writes only to
+  `postgres-primary`, so writes would still fail; the old primary would return as a
+  second writable server holding different data; and a promoted `postgres-replica`
+  container refuses to start again.
+
+**Health checks.** `docker compose ps` shows `backend` as healthy once the API is
+listening, so `up --wait` returns a usable wiki. That check does not query the
+databases. `postgres-replica` is healthy while it is streaming from the primary and
+shows unhealthy about 15 s after streaming stops; its first clone has 180 s to
+finish. Docker Compose reports unhealthy containers but does not restart them.
+
+**Read routing.** Every `GET /api/diseases...` endpoint reads PostgreSQL from the
+standby (`DATABASE_READ_URL`) and MongoDB from a secondary (`secondaryPreferred`).
+Writes, and reads that lock or validate rows during a write, use the primaries.
+Responses carry `X-Database-Read: replica` or `primary` to show which SQL server
+answered.
+
+Reads never return data older than the backend's own last write. After each commit
+the backend records the primary's WAL position; a standby read waits up to 0.5 s
+for `pg_last_wal_replay_lsn()` to reach it, otherwise the request reads the
+primary. While the standby stays behind, later reads check it once without
+waiting and use the primary until it has caught up. If the standby is unreachable
+or is no longer in recovery (it was promoted), reads use the primary for 30 s
+before checking it again.
+
+MongoDB reads prefer a secondary only when `replSetGetStatus` shows that every
+secondary has applied the last write; otherwise they prefer the primary, so a
+lagging secondary does not delay them. That status is refreshed by heartbeats, so
+reads also use the primary for up to about 2 s after each write. Both cases use a causally consistent session
+carrying the last write's operation time, so whichever member answers has applied
+that write. This tracking is per backend process (one Uvicorn worker here); writes
+made outside the API reach the replicas asynchronously.
 
 Use `docker compose down` to stop the project; named volumes retain the data.
 `docker compose down -v` deletes those volumes and their imported/edited data.

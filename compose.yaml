@@ -17,8 +17,23 @@ services:
     depends_on:
       postgres-primary:
         condition: service_healthy
+      # Reads fall back to the primary while the standby is unavailable or behind.
+      postgres-replica:
+        condition: service_started
       mongo-replication-init:
         condition: service_completed_successfully
+    healthcheck:
+      # Passes once the API is listening, so `up --wait` returns a usable wiki.
+      # It does not query the databases: reads stay up while a primary is down.
+      test:
+        - CMD
+        - python
+        - -c
+        - from urllib.request import urlopen; urlopen('http://127.0.0.1:7777/wiki', timeout=3)
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
 
   data-import:
@@ -45,7 +60,8 @@ services:
       POSTGRES_USER: "2003"
       POSTGRES_PASSWORD: ilove2003
       POSTGRES_DB: disease_wiki
-    command:
+    # Shared with the standby: hot-standby limits must match the primary's.
+    command: &postgres-command
       - postgres
       - -c
       - wal_level=replica
@@ -87,12 +103,14 @@ services:
   postgres-replica:
     image: postgres:18
     entrypoint: ["sh", "/setup/start-replica.sh"]
+    command: *postgres-command
     environment:
       PGDATA: /var/lib/postgresql/18/docker
       PGPASSWORD: ilove2003
     volumes:
       - postgres-replica-data:/var/lib/postgresql
       - ./docker/postgres/start-replica.sh:/setup/start-replica.sh:ro
+      - ./docker/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     depends_on:
       postgres-replication-init:
         condition: service_completed_successfully
@@ -104,10 +122,12 @@ services:
           "SELECT pg_is_in_recovery() AND EXISTS
           (SELECT FROM pg_stat_wal_receiver WHERE status = 'streaming')"
           | grep -qx t
+      # start_period allows for the first clone; failures only count after it or
+      # after the first success, so lost streaming shows as unhealthy within 15 s.
       interval: 5s
       timeout: 5s
-      retries: 30
-      start_period: 30s
+      retries: 3
+      start_period: 180s
     restart: unless-stopped
 
   mongo1: &mongo-node
