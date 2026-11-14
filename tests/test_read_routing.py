@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from itertools import repeat
 import os
 from pathlib import Path
+import subprocess
 import sys
 import time
 from types import SimpleNamespace
@@ -15,7 +16,8 @@ from pymongo import ReadPreference
 from pymongo.errors import ServerSelectionTimeoutError
 from sqlalchemy.exc import OperationalError
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+BACKEND = Path(__file__).resolve().parents[1] / "backend"
+sys.path.insert(0, str(BACKEND))
 from database import db as database, observations
 
 OLD, NEW = 7001, 7002  # System identifiers of a primary before and after a wipe.
@@ -236,6 +238,20 @@ class OfflineMongoTests(unittest.TestCase):
             )
             with observations._collection() as collection:
                 self.assertIsNone(collection)
+
+    def test_backend_starts_without_pymongo(self):
+        code = (
+            "import sys; sys.modules['pymongo'] = sys.modules['bson'] = None; "
+            "import main; print('started')"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=BACKEND,
+            env={**os.environ, "MONGODB_URI": ""},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.stdout.strip(), "started", result.stderr)
 
 
 if __name__ == "__main__":
