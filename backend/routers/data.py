@@ -7,7 +7,7 @@ from sqlalchemy import func, inspect, or_
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
-from database.db import get_db
+from database.db import get_db, get_read_db
 from database.observations import (
     _collection,
     get_coverage,
@@ -40,7 +40,7 @@ def _locked_disease(db, disease_id):
 
 
 @router.get("/pending-cleanup")
-def pending_disease_cleanup(db: Session = Depends(get_db)):
+def pending_disease_cleanup(db: Session = Depends(get_read_db)):
     rows = (
         db.query(m.PendingDiseaseCleanup)
         .filter_by(cleanup_pending=True)
@@ -56,7 +56,7 @@ def pending_disease_cleanup(db: Session = Depends(get_db)):
 
 @router.get("/discover")
 def discover_diseases(
-    q: str = Query(min_length=2, max_length=100), db: Session = Depends(get_db)
+    q: str = Query(min_length=2, max_length=100), db: Session = Depends(get_read_db)
 ):
     if len(q.strip()) < 2:
         raise HTTPException(422, "Enter at least two characters.")
@@ -108,7 +108,7 @@ def _summary(disease, info=None, indicator_count=0):
 
 
 @router.get("/top")
-def featured_diseases(db: Session = Depends(get_db)):
+def featured_diseases(db: Session = Depends(get_read_db)):
     """Ten editorially selected examples, not a top-ten mortality ranking."""
     diseases = db.query(m.Disease).filter(m.Disease.name.in_(FEATURED)).all()
     by_name = {d.name.casefold(): d for d in diseases}
@@ -167,7 +167,7 @@ def featured_diseases(db: Session = Depends(get_db)):
 
 
 @router.get("/top-deadly", deprecated=True)
-def legacy_top_deadly(db: Session = Depends(get_db)):
+def legacy_top_deadly(db: Session = Depends(get_read_db)):
     """Legacy endpoint kept for the first frontend; no mortality claim."""
     d = db.query(m.Disease).filter(func.lower(m.Disease.name) == "tuberculosis").first()
     if d is None:
@@ -177,7 +177,7 @@ def legacy_top_deadly(db: Session = Depends(get_db)):
 
 
 @router.get("/filters")
-def disease_filters(db: Session = Depends(get_db)):
+def disease_filters(db: Session = Depends(get_read_db)):
     """Available first letters used by the A-Z navigation."""
     names = db.query(m.Disease.name).all()
     return {"letters": sorted({name[0][0].upper() for name in names if name[0]})}
@@ -185,7 +185,7 @@ def disease_filters(db: Session = Depends(get_db)):
 
 @router.get("/search")
 def search_diseases(
-    q: str = Query(min_length=1, max_length=100), db: Session = Depends(get_db)
+    q: str = Query(min_length=1, max_length=100), db: Session = Depends(get_read_db)
 ):
     """Compatibility endpoint for the previous frontend."""
     term = f"%{_escape_like(q.strip())}%"
@@ -206,7 +206,7 @@ def list_diseases(
     mortality_only: bool = False,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     """Alphabetical paginated catalog with optional search and filters."""
     query = db.query(m.Disease)
@@ -249,7 +249,7 @@ def list_diseases(
 @router.get("/coverage")
 def disease_coverage(
     doid: list[str] = Query(default=[]),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     """MongoDB summaries for at most 20 known diseases, used on the homepage."""
     if not doid or len(doid) > 20 or any(len(value) > 40 for value in doid):
@@ -262,7 +262,7 @@ def disease_coverage(
 
 
 @router.get("/{disease_id}/metadata")
-def disease_metadata(disease_id: int, db: Session = Depends(get_db)):
+def disease_metadata(disease_id: int, db: Session = Depends(get_read_db)):
     """MongoDB aggregation: valid observations, years, indicators and places."""
     disease = db.get(m.Disease, disease_id)
     if disease is None:
@@ -274,7 +274,7 @@ def disease_metadata(disease_id: int, db: Session = Depends(get_db)):
 def who_indicators(
     disease_id: int,
     q: str = Query(min_length=2, max_length=100),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     """Search WHO's official catalogue; candidates need the user's review."""
     if db.get(m.Disease, disease_id) is None:
@@ -466,7 +466,7 @@ def disease_statistics(
     location: str | None = Query(default=None, min_length=1, max_length=30),
     year: int | None = Query(default=None, ge=1900, le=2100),
     limit: int = Query(default=20, ge=1, le=50),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     """Comparable source measurements; marks duplicated dimensions as ambiguous."""
     disease = db.get(m.Disease, disease_id)
@@ -490,7 +490,7 @@ def disease_trends(
     location: str = Query(default="GLOBAL", min_length=1, max_length=30),
     year_from: int | None = Query(default=None, ge=1900, le=2100),
     year_to: int | None = Query(default=None, ge=1900, le=2100),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     if year_from is not None and year_to is not None and year_from > year_to:
         raise HTTPException(status_code=422, detail="year_from must not exceed year_to")
@@ -508,7 +508,7 @@ def disease_trends(
 
 
 @router.get("/{disease_id}/quality")
-def disease_quality(disease_id: int, db: Session = Depends(get_db)):
+def disease_quality(disease_id: int, db: Session = Depends(get_read_db)):
     """MongoDB aggregation: excluded values and potential duplicate groups."""
     disease = db.get(m.Disease, disease_id)
     if disease is None:
@@ -523,7 +523,7 @@ def disease_observations(
     location: str | None = Query(default=None, max_length=30),
     year: int | None = Query(default=None, ge=1900, le=2100),
     limit: int = Query(default=15, ge=1, le=50),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     disease = db.get(m.Disease, disease_id)
     if disease is None:
@@ -841,7 +841,7 @@ def delete_disease(
 
 
 @router.get("/{disease_id}")
-def disease_details(disease_id: int, db: Session = Depends(get_db)):
+def disease_details(disease_id: int, db: Session = Depends(get_read_db)):
     disease = db.get(m.Disease, disease_id)
     if disease is None:
         raise HTTPException(status_code=404, detail="Disease not found")
