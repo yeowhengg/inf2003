@@ -63,27 +63,46 @@ def _observations(client):
     ]
 
 
-def _remember_write(client):
-    """Record the primary's newest write so later reads wait for secondaries."""
-    global _last_write
-    from bson import Timestamp
-    from pymongo.errors import PyMongoError
+def _write_position(client):
+    """The primary's newest write as (operation time, $clusterTime).
 
-    try:
-        hello = client.admin.command("hello")
-    except PyMongoError:
-        hello = None
+    None on a standalone server, where every read already sees every write.
+    """
+    from bson import Timestamp
+
+    hello = client.admin.command("hello")
     if isinstance(hello, dict) and not hello.get("setName"):
-        return  # Standalone server: every read already sees every write.
+        return None
     try:
         position = (hello["lastWrite"]["opTime"]["ts"], hello["$clusterTime"])
     except (KeyError, TypeError):
-        position = None
+        return _UNKNOWN
+    return position if isinstance(position[0], Timestamp) else _UNKNOWN
+
+
+def _record_write(position):
+    global _last_write
     with _lock:
-        if position is None or not isinstance(position[0], Timestamp):
-            _last_write = _UNKNOWN
-        elif not isinstance(_last_write, tuple) or position[0] > _last_write[0]:
+        if position is None:
+            if _last_write is _UNKNOWN:
+                _last_write = None
+        elif (
+            position is _UNKNOWN
+            or not isinstance(_last_write, tuple)
+            or position[0] > _last_write[0]
+        ):
             _last_write = position
+
+
+def _remember_write(client):
+    """Record the primary's newest write so later reads wait for secondaries."""
+    from pymongo.errors import PyMongoError
+
+    try:
+        position = _write_position(client)
+    except PyMongoError:
+        position = _UNKNOWN  # The next read asks the primary again.
+    _record_write(position)
 
 
 @contextmanager
@@ -140,6 +159,10 @@ def _reader():
         # Imported after the offline check: PyMongo is optional without MONGODB_URI.
         from pymongo import ReadPreference
 
+        if _last_write is _UNKNOWN:
+            # The lookup after a write failed. The primary's position now is at or
+            # after that write. Without a primary, _client() answers 503.
+            _record_write(_write_position(client))
         last = _last_write
         if last is _UNKNOWN:
             yield _observations(client), None  # Primary read preference.
@@ -213,7 +236,12 @@ def get_coverage(doids: list[str]) -> dict:
         rows = list(
             col.aggregate(
                 [
-                    {"$match": {**_source_match(col, doids, session), "value": VALID_VALUE}},
+                    {
+                        "$match": {
+                            **_source_match(col, doids, session),
+                            "value": VALID_VALUE,
+                        }
+                    },
                     {
                         "$group": {
                             "_id": "$doid",
@@ -468,9 +496,7 @@ def get_quality(doid: str) -> dict:
             return {"available": False, "message": OFFLINE}
         query = _source_match(col, doid, session)
         total = col.count_documents(query, session=session)
-        valid = col.count_documents(
-            {**query, "value": VALID_VALUE}, session=session
-        )
+        valid = col.count_documents({**query, "value": VALID_VALUE}, session=session)
         result = list(
             col.aggregate(
                 [

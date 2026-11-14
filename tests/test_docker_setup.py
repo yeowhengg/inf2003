@@ -15,7 +15,6 @@ import subprocess
 import textwrap
 import unittest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -27,15 +26,19 @@ class DockerSetupTests(unittest.TestCase):
     def docker(self, *arguments):
         try:
             result = subprocess.run(
-                ["docker", *arguments], cwd=ROOT, capture_output=True,
-                text=True, timeout=180,
+                ["docker", *arguments],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                timeout=180,
             )
         except FileNotFoundError:
             self.fail("Docker CLI is unavailable; install/start Docker Desktop")
         except subprocess.TimeoutExpired:
             self.fail("Docker integration command exceeded 180 seconds")
         self.assertEqual(
-            result.returncode, 0,
+            result.returncode,
+            0,
             f"Docker command failed:\n{result.stdout}\n{result.stderr}",
         )
         return result.stdout
@@ -46,20 +49,30 @@ class DockerSetupTests(unittest.TestCase):
     def test_services_are_healthy_and_bootstrap_completed(self):
         output = self.compose("ps", "--all", "--format", "json").strip()
         # Compose versions emit either a JSON array or one object per line.
-        rows = json.loads(output) if output.startswith("[") else [
-            json.loads(line) for line in output.splitlines() if line.strip()
-        ]
+        rows = (
+            json.loads(output)
+            if output.startswith("[")
+            else [json.loads(line) for line in output.splitlines() if line.strip()]
+        )
         services = {row["Service"]: row for row in rows}
-        databases = {"postgres-primary", "postgres-replica", "mongo1", "mongo2", "mongo3"}
+        databases = {
+            "postgres-primary",
+            "postgres-replica",
+            "mongo1",
+            "mongo2",
+            "mongo3",
+        }
         bootstrap = {"postgres-replication-init", "mongo-replication-init"}
-        expected = databases | bootstrap | {"backend"}
+        expected = databases | bootstrap | {"backend", "watchdog"}
         self.assertFalse(
             expected - services.keys(),
             f"Missing services: {sorted(expected - services.keys())}. Run docker compose up first.",
         )
         names = sorted(expected)
         states = self.docker(
-            "inspect", "--format", "{{json .State}}",
+            "inspect",
+            "--format",
+            "{{json .State}}",
             *(services[name]["ID"] for name in names),
         ).splitlines()
         self.assertEqual(len(states), len(names))
@@ -71,12 +84,21 @@ class DockerSetupTests(unittest.TestCase):
                     self.assertEqual(state["ExitCode"], 0)
                 else:
                     self.assertEqual(state["Status"], "running")
-                    self.assertEqual(state.get("Health", {}).get("Status"), "healthy")
+                    if name != "watchdog":  # It has no health check of its own.
+                        self.assertEqual(
+                            state.get("Health", {}).get("Status"), "healthy"
+                        )
 
     def test_wiki_serves_imported_database_data(self):
         # Exercise the running API from inside its container without assuming
         # a host port or requiring database ports to be published.
-        self.compose("exec", "-T", "backend", "python", "-c", textwrap.dedent("""
+        self.compose(
+            "exec",
+            "-T",
+            "backend",
+            "python",
+            "-c",
+            textwrap.dedent("""
             import json
             from urllib.request import urlopen
 
@@ -96,22 +118,37 @@ class DockerSetupTests(unittest.TestCase):
             assert get(path)['doid'] == disease['doid']
             assert get(path + '/metadata')['available'], 'MongoDB is unavailable'
             assert isinstance(get('/api/diseases/pending-cleanup')['items'], list)
-        """))
+        """),
+        )
 
     def secondary_aggregates(self):
         # Aggregations served by MongoDB secondaries; only API reads cause these.
-        output = self.compose("exec", "-T", "mongo1", "mongosh", "--quiet", "--eval", textwrap.dedent("""
+        output = self.compose(
+            "exec",
+            "-T",
+            "mongo1",
+            "mongosh",
+            "--quiet",
+            "--eval",
+            textwrap.dedent("""
             const total = rs.status().members.filter(m => m.state === 2)
               .map(m => new Mongo(m.name + '/?directConnection=true').getDB('admin')
                 .serverStatus().metrics.commands.aggregate.total)
               .reduce((a, b) => a + Number(b), 0);
             print(total);
-        """))
+        """),
+        )
         return int(output.strip().splitlines()[-1])
 
     def test_api_reads_use_postgres_standby_and_mongo_secondaries(self):
         before = self.secondary_aggregates()
-        self.compose("exec", "-T", "backend", "python", "-c", textwrap.dedent("""
+        self.compose(
+            "exec",
+            "-T",
+            "backend",
+            "python",
+            "-c",
+            textwrap.dedent("""
             import json
             from urllib.request import urlopen
 
@@ -124,9 +161,11 @@ class DockerSetupTests(unittest.TestCase):
             disease = get('')['items'][0]
             for suffix in ('', '/metadata', '/quality'):
                 get('/' + str(disease['disease_id']) + suffix)
-        """))
+        """),
+        )
         self.assertGreater(
-            self.secondary_aggregates(), before,
+            self.secondary_aggregates(),
+            before,
             "MongoDB API reads did not reach a secondary",
         )
 
@@ -134,7 +173,13 @@ class DockerSetupTests(unittest.TestCase):
         # Share the existing real-engine checks with the standalone CLI, so
         # replication assertions and cleanup do not diverge between entrypoints.
         self.compose(
-            "run", "--rm", "--no-deps", "-T", "data-import", "python", "-c",
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            "data-import",
+            "python",
+            "-c",
             "import sys; sys.path.insert(0, '/setup'); "
             f"from verify_replication import {function}; {function}()",
         )

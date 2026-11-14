@@ -34,6 +34,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+    labels: &restart-unhealthy
+      watchdog.restart: "true"
     restart: unless-stopped
 
   data-import:
@@ -82,6 +84,7 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+    labels: *restart-unhealthy
     restart: unless-stopped
 
   postgres-replication-init:
@@ -128,6 +131,11 @@ services:
       timeout: 5s
       retries: 3
       start_period: 180s
+    labels:
+      watchdog.restart: "true"
+      # A restart reclones a standby that can no longer follow the primary, which
+      # needs the primary. While the primary is down the standby keeps serving reads.
+      watchdog.requires: postgres-primary
     restart: unless-stopped
 
   mongo1: &mongo-node
@@ -139,11 +147,28 @@ services:
     volumes:
       - mongo1-data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping: 1}).ok ? 0 : 1)"]
+      # Healthy: a primary, a secondary less than 60 s behind the primary, a member
+      # still copying its data (a restart would start the copy again), or a server
+      # not yet in a replica set (mongo-replication-init waits for healthy members).
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - |
+          let status;
+          try { status = db.adminCommand({replSetGetStatus: 1}); } catch (error) { status = error; }
+          if (status.code === 94) quit(0);  // NotYetInitialized
+          const members = status.members || [];
+          const self = members.find(member => member.self);
+          const primary = members.find(member => member.state === 1);
+          const lag = self && self.state === 2 && primary ? (primary.optimeDate - self.optimeDate) / 1000 : 0;
+          quit(self && [1, 2, 5].includes(self.state) && lag < 60 ? 0 : 1);
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 10s
+    labels: *restart-unhealthy
     restart: unless-stopped
 
   mongo2:
@@ -169,6 +194,19 @@ services:
       mongo3:
         condition: service_healthy
     restart: "no"
+
+  watchdog:
+    container_name: inf2003-healthcheck
+    image: docker:29-cli
+    # Restarts unhealthy containers labelled watchdog.restart, which Compose does
+    # not do. The socket gives this container control of the Docker engine.
+    command: ["sh", "/setup/watchdog.sh"]
+    environment:
+      PROJECT: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./docker/watchdog.sh:/setup/watchdog.sh:ro
+    restart: unless-stopped
 
 volumes:
   postgres-primary-data:

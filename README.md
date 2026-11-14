@@ -375,9 +375,10 @@ docker compose exec mongo1 mongosh 'mongodb://mongo1:27017,mongo2:27017,mongo3:2
 
 #### Automated replication
 
-Normal startup creates six long-running services: `backend`, `postgres-primary`,
-`postgres-replica`, `mongo1`, `mongo2`, and `mongo3`. Two short-lived setup services
-also appear in Docker Desktop; **Exited (0)** is their successful final state.
+Normal startup creates seven long-running services: `backend`, `postgres-primary`,
+`postgres-replica`, `mongo1`, `mongo2`, `mongo3`, and `watchdog`. Two short-lived
+setup services also appear in Docker Desktop; **Exited (0)** is their successful
+final state.
 
 - `postgres-replication-init` connects to the running primary and creates/updates
   the `replicator` login and `wiki_replica` physical replication slot. This works
@@ -439,7 +440,7 @@ docker compose exec mongo1 mongosh 'mongodb://mongo1:27017,mongo2:27017,mongo3:2
 PostgreSQL replication is **asynchronous**; acknowledged writes can be lost if the
 primary's data is lost before they are replicated. The slot retains at most
 approximately 1 GB of WAL (enforced at checkpoints). A standby that falls further
-behind recovers on its next start: `docker compose restart postgres-replica`.
+behind stops streaming, and the watchdog restarts it so that it reclones.
 MongoDB has automatic elections, and
 the application's writes request majority acknowledgement with journaling.
 Replication does not create an atomic transaction spanning the two databases.
@@ -460,7 +461,24 @@ backend follows it. PostgreSQL has no failover:
 listening, so `up --wait` returns a usable wiki. That check does not query the
 databases. `postgres-replica` is healthy while it is streaming from the primary and
 shows unhealthy about 15 s after streaming stops; its first clone has 180 s to
-finish. Docker Compose reports unhealthy containers but does not restart them.
+finish. A MongoDB member is healthy as a primary, as a secondary less than 60 s
+behind the primary, or while it is still copying its data; a removed or recovering
+member, or a secondary further behind, shows unhealthy after about 50 s.
+
+**Watchdog.** Docker Compose reports unhealthy containers but restarts a container
+only when its process exits. The `watchdog` service (`docker/watchdog.sh`, shown as
+the container `inf2003-healthcheck`) checks every 5 s and restarts unhealthy containers that carry the label
+`watchdog.restart`: the backend and all five database members. This covers a server
+that hangs while its process keeps running.
+
+- `postgres-replica` is restarted only while `postgres-primary` is healthy, and only
+  if it is still unhealthy 20 s later. During a primary outage it is left running,
+  because it is serving the reads; once the primary is back it normally reconnects
+  by itself. A restart is what makes it reclone after the primary was
+  re-initialised or the slot lost WAL (see above).
+- The watchdog mounts `/var/run/docker.sock`, which gives that container control
+  of the Docker engine. Stop it with `docker compose stop watchdog` to keep an
+  unhealthy container untouched while you inspect it.
 
 **Read routing.** Every `GET /api/diseases...` endpoint reads PostgreSQL from the
 standby (`DATABASE_READ_URL`) and MongoDB from a secondary (`secondaryPreferred`).
@@ -474,14 +492,23 @@ for `pg_last_wal_replay_lsn()` to reach it, otherwise the request reads the
 primary. While the standby stays behind, later reads check it once without
 waiting and use the primary until it has caught up. If the standby is unreachable
 or is no longer in recovery (it was promoted), reads use the primary for 30 s
-before checking it again.
+before checking it again. If the WAL position could not be read after a commit, the
+next read asks the primary for its current position instead.
+
+WAL positions restart when the primary is re-initialised, so the backend records
+the primary's system identifier with each position. Once the standby has recloned
+from a re-initialised primary, reads return to it without a backend restart. A
+standby that still holds the old primary's data is not read after the backend has
+written to the new one.
 
 MongoDB reads prefer a secondary only when `replSetGetStatus` shows that every
 secondary has applied the last write; otherwise they prefer the primary, so a
 lagging secondary does not delay them. That status is refreshed by heartbeats, so
 reads also use the primary for up to about 2 s after each write. Both cases use a causally consistent session
 carrying the last write's operation time, so whichever member answers has applied
-that write. This tracking is per backend process (one Uvicorn worker here); writes
+that write. If that operation time could not be read after a write (for example
+during an election), the next read asks the primary for its current one. This
+tracking is per backend process (one Uvicorn worker here); writes
 made outside the API reach the replicas asynchronously.
 
 Use `docker compose down` to stop the project; named volumes retain the data.
