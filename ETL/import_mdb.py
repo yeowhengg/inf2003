@@ -7,8 +7,6 @@ import os
 from pathlib import Path
 
 import pandas as pd
-from pymongo import MongoClient, UpdateOne
-from pymongo.write_concern import WriteConcern
 
 INPUT_FILE = Path(__file__).resolve().parents[1] / "data" / "mongodb_observations.csv"
 REQUIRED = {
@@ -79,6 +77,11 @@ def prepare_records(frame):
 
 
 def import_observations(frame, collection):
+    # Imported here: the backend loads this module at startup, and PyMongo is
+    # optional while MONGODB_URI is empty.
+    from pymongo import UpdateOne
+    from pymongo.write_concern import WriteConcern
+
     records = prepare_records(frame)
     operations = []
     for record in records:
@@ -160,6 +163,8 @@ def import_observations(frame, collection):
 
 
 def main():
+    from pymongo import MongoClient
+
     frame = pd.read_csv(
         INPUT_FILE,
         dtype={
