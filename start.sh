@@ -12,6 +12,17 @@ if ! docker info >/dev/null 2>&1; then
     exit 1
 fi
 
+exports="sql/disease_wiki.sql nosql/disease_wiki.observations.json"
+
+# Unzip each export from sql.zip into its folder, unless it is already there.
+# A failed unzip is removed, so that half an export is not kept and imported.
+if [ -f sql.zip ]; then
+    for export in $exports; do
+        [ -f "$export" ] || unzip sql.zip "${export##*/}" -d "${export%/*}" ||
+            rm -f "$export"
+    done
+fi
+
 project=$(docker compose config | sed -n 's/^name: //p')
 services=$(docker compose config --services)
 
@@ -38,12 +49,12 @@ observations=$(count mongo mongosh disease_wiki --quiet \
 
 if [ "${diseases:-0}" = 0 ] || [ "${observations:-0}" = 0 ]; then
     missing=""
-    for export in sql/disease_wiki.sql nosql/disease_wiki.observations.json; do
+    for export in $exports; do
         [ -f "$export" ] || missing="$missing  $export"$'\n'
     done
     if [ -n "$missing" ]; then
         printf 'The databases are empty and these exports are missing:\n%s' "$missing" >&2
-        echo "Get them from the team, put them at these paths and run this again." >&2
+        echo "They are unzipped from sql.zip in this folder. Restore it and run this again." >&2
         exit 1
     fi
     echo "Importing the exports (about a minute)..."

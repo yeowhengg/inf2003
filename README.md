@@ -10,14 +10,13 @@ There are two ways to run it:
 ## Quick start with Docker
 
 1. Install Docker and make sure it is running (see [Prerequisites](#prerequisites)).
-2. Put the team's two database exports at `sql/disease_wiki.sql` and `nosql/disease_wiki.observations.json`.
-3. From the project root, run:
+2. From the project root, run:
 
 ```bash
 ./start.sh
 ```
 
-The first run imports the data and takes about a minute; later runs take a few seconds. Then open http://localhost:7777/wiki. Stop with `docker compose down`; the data is kept.
+The first run unzips the two database exports from `sql.zip` into `sql/` and `nosql/`, imports them, and takes about a minute; later runs take a few seconds. Then open http://localhost:7777/wiki. Stop with `docker compose down`; the data is kept.
 
 `start.sh` is a bash script: on Windows use WSL or Git Bash, or the two commands under [The Docker commands](#the-docker-commands). Details are in the [Docker](#docker) section.
 
@@ -26,6 +25,7 @@ The first run imports the data and takes about a minute; later runs take a few s
 ```text
 project/
 ├── start.sh                     # Starts the wiki in Docker; imports data on first run
+├── sql.zip                      # The two database exports; start.sh unzips them
 ├── compose.yaml                 # Docker services: backend, postgres, mongo, watchdog
 ├── backend/
 │   ├── main.py                  # Single FastAPI server for website and APIs
@@ -58,6 +58,8 @@ The original ETL scripts and database exports are preserved. `tests/test_import.
 ## Setup without Docker
 
 Requires Python 3.10+, PostgreSQL with the original `disease_wiki` tables and records imported, and MongoDB with the observation collection imported (see below). Database servers are separate prerequisites; running FastAPI does not install/start the database services.
+
+The exports are in `sql.zip` in the project root. Without Docker, extract them yourself to `sql/disease_wiki.sql` and `nosql/disease_wiki.observations.json`, the paths the import steps below use.
 
 From `project/` (Linux, Ubuntu, WSL, macOS):
 
@@ -344,8 +346,9 @@ docker compose version
 
 ### Running with Docker
 
-Place the team's original exports at these paths (they are Git-ignored), then run
-the startup script from the project root:
+Run the startup script from the project root. It unzips the two exports from
+`sql.zip`, which is in the repository, to these paths (the unzipped files are
+Git-ignored); an export already at its path is kept.
 
 - `sql/disease_wiki.sql`
 - `nosql/disease_wiki.observations.json`
@@ -359,8 +362,9 @@ the startup script from the project root:
 http://localhost:7777/wiki. Run it again any time to start the wiki; existing
 data is kept and not refreshed from the exports.
 
-It is a bash script. On Windows, run it from WSL or Git Bash, or use the two
-Docker commands below from PowerShell.
+It is a bash script and needs `unzip` (on Ubuntu or WSL: `sudo apt install unzip`).
+On Windows, run it from WSL or Git Bash, or use the two Docker commands below
+from PowerShell.
 
 **Coming from the earlier replica setup?** Pull, then run `./start.sh`. It removes
 that setup's containers and imports the data into the new databases. The old
@@ -370,7 +374,9 @@ setup are not carried over; the script prints the command that deletes them.
 #### The Docker commands
 
 Run these from the project root, where `compose.yaml` is located. All services
-belong to the `inf2003` Compose project.
+belong to the `inf2003` Compose project. These commands do not unzip `sql.zip`:
+if you are not using `start.sh`, first extract the two exports to
+`sql/disease_wiki.sql` and `nosql/disease_wiki.observations.json`.
 
 ```bash
 docker compose run --rm --build data-import   # first run: import into empty databases
