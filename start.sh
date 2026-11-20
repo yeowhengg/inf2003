@@ -62,6 +62,12 @@ if [ "${diseases:-0}" = 0 ] || [ "${observations:-0}" = 0 ]; then
     docker compose run --rm --build data-import
 fi
 
+# Adds rules and views introduced after a database was first imported. Safe to
+# repeat; it never changes records. A skipped rule does not stop the wiki.
+echo "Checking the database rules..."
+docker compose run --rm --build data-import python setup_db.py ||
+    echo "Warning: some database rules were not added; see the messages above." >&2
+
 echo "Starting the wiki..."
 docker compose up -d --build --wait
 

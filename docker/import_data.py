@@ -186,9 +186,13 @@ def main():
             raise FileNotFoundError(f"Required export missing: {path}")
     import_postgres(sql_path)
     sys.path.insert(0, "/app/backend")
-    from setup_db import main as setup_recovery_tables
-    setup_recovery_tables()
+    import setup_db
+
+    skipped = setup_db.setup_postgres()
     import_mongo(mongo_path)
+    skipped += setup_db.setup_mongo()
+    for reason in skipped:
+        print("Skipped:", reason, flush=True)
     print("Import setup complete. You can start the backend.", flush=True)
 
 

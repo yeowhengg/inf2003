@@ -71,12 +71,28 @@ python -m pip install -r backend/requirements.txt
 
 Windows PowerShell: `py -m venv .venv`; then `.\.venv\Scripts\Activate.ps1`; then `python -m pip install -r backend/requirements.txt`.
 
-### One-time recovery-table setup
+### One-time database setup
 
 For an existing database, run `python backend/setup_db.py` once before starting
-this version. It adds the small indicator/disease cleanup tables without
-replacing tables or importing/deleting existing records. Use the existing
-database credentials (or your DATABASE_URL); no Docker or replica set is needed.
+this version (`./start.sh` runs it for you in Docker). It is safe to repeat and
+never imports, changes or deletes records. It adds:
+
+- the two recovery tables for unfinished MongoDB cleanup;
+- case-insensitive unique indexes on symptom and transmission names, so “Fever”
+  and “fever” cannot both exist;
+- CHECK constraints that limit `disease_indicators.relationship` and
+  `relationship_type` to the project's vocabulary (or NULL);
+- the `disease_summary` view, which counts each disease's symptoms, transmission
+  methods, WHO indicators and mortality indicators, and which the home page reads;
+- a `$jsonSchema` validator on the MongoDB `observations` collection, which
+  rejects documents without a valid DOID, indicator, location, year (1900–2100)
+  or numeric value, while optional WHO fields stay free.
+
+If existing data breaks a rule (for example, two names that differ only in
+capitalisation), that rule is skipped, the conflicting values are printed and the
+command exits with status 1; merge the values and run it again. Use the existing
+database credentials (or your DATABASE_URL and MONGODB_URI); no Docker or replica
+set is needed.
 
 ### One command to start the wiki
 
@@ -114,7 +130,10 @@ existing PostgreSQL database ending in `_test` and/or `TEST_MONGODB_URI` points
 to your test MongoDB server. Rerun the same unittest command. PostgreSQL checks
 use a temporary, uniquely named schema; MongoDB checks use a unique collection
 in `disease_wiki_test`. Only those test objects are removed afterwards. Without
-these variables the two live checks are skipped.
+these variables the live checks are skipped. The same variables enable
+`tests/test_database_rules.py`, which checks the CHECK constraints,
+case-insensitive unique names, the `disease_summary` view, `setup_db.py` and the
+MongoDB validator on the real servers.
 
 To watch the ACID checks step by step, run:
 
@@ -293,6 +312,8 @@ mongosh 'mongodb://127.0.0.1:27017/disease_wiki' --quiet --eval 'db.observations
 
 This is a **non-unique** compound index. The source includes repeated observation dimension keys. Creating the index a second time with the same specification/name is safe.
 
+After the import, `python backend/setup_db.py` adds the collection's `$jsonSchema` validator (see [One-time database setup](#one-time-database-setup)).
+
 ### D. Verify the collection
 
 ```bash
@@ -358,9 +379,10 @@ Git-ignored); an export already at its path is kept.
 ```
 
 `start.sh` starts the databases, imports the exports if the databases are empty
-(60 diseases and 251,775 observations, about a minute), then starts the wiki at
-http://localhost:7777/wiki. Run it again any time to start the wiki; existing
-data is kept and not refreshed from the exports.
+(60 diseases and 251,775 observations, about a minute), adds any missing database
+rules (see [One-time database setup](#one-time-database-setup)), then starts the
+wiki at http://localhost:7777/wiki. Run it again any time to start the wiki;
+existing data is kept and not refreshed from the exports.
 
 It is a bash script and needs `unzip` (on Ubuntu or WSL: `sudo apt install unzip`).
 On Windows, run it from WSL or Git Bash, or use the two Docker commands below

@@ -3,7 +3,7 @@
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, inspect, or_
+from sqlalchemy import func, inspect, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -138,18 +138,15 @@ def featured_diseases(db: Session = Depends(get_db)):
         if ids
         else {}
     )
+    # Counts come from the disease_summary view (models/disease_model.py).
+    summary = m.disease_summary
     indicator_counts = (
         dict(
-            db.query(
-                m.DiseaseIndicator.disease_id,
-                func.count(m.DiseaseIndicator.indicator_id),
-            )
-            .filter(
-                m.DiseaseIndicator.disease_id.in_(ids),
-                m.DiseaseIndicator.relationship == "mortality",
-            )
-            .group_by(m.DiseaseIndicator.disease_id)
-            .all()
+            db.execute(
+                select(summary.c.disease_id, summary.c.mortality_indicator_count).where(
+                    summary.c.disease_id.in_(ids)
+                )
+            ).all()
         )
         if ids
         else {}
