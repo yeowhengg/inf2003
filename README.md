@@ -53,7 +53,7 @@ project/
 └── README.md
 ```
 
-The original ETL scripts and database exports are preserved. `tests/test_import.py` contains focused checks using Python's built-in unittest module.
+The original ETL scripts and database exports are preserved. `tests/` contains the automated checks, which `./run_tests.sh` runs against the Docker databases using Python's built-in unittest module.
 
 ## Setup without Docker
 
@@ -117,36 +117,56 @@ WHO statistics are downloaded directly from WHO's Global Health Observatory ODat
 
 Live imports require outbound HTTPS to EMBL-EBI OLS, MedlinePlus and `ghoapi.azureedge.net` (WHO). They use standard-library HTTP requests with timeouts. The root `requirements.txt` remains for the original ETL scripts; website dependencies are in `backend/requirements.txt`.
 
-Run the focused checks from the project root:
+Run the tests from the project root:
 
 ```bash
+./run_tests.sh
+```
+
+The script starts the Docker databases, creates the PostgreSQL database
+`disease_wiki_test` on its first run, and runs every test inside the Compose
+network against the real PostgreSQL and MongoDB servers. The tests use only
+`disease_wiki_test`: each test works in its own temporary PostgreSQL schema or
+MongoDB collection (or both), removed when it finishes, so the wiki's
+`disease_wiki` data is never touched. Add `-v` to list each test, or `-p` to
+choose files, for example `./run_tests.sh -p 'test_mongo_etl.py'`.
+
+Without Docker, point the tests at your own servers and run unittest directly:
+
+```bash
+export TEST_DATABASE_URL='postgresql+psycopg2://USER:PASSWORD@127.0.0.1:5432/disease_wiki_test'
+export TEST_MONGODB_URI='mongodb://127.0.0.1:27017'
 python -m unittest discover -s tests -v
 ```
 
-The checks use an in-memory database and mocked source responses, leaving your populated databases untouched.
+`TEST_DATABASE_URL` must name an existing PostgreSQL database whose name ends in
+`_test`; the MongoDB tests use the `disease_wiki_test` database on that server.
+A test whose variable is not set is skipped.
 
-Optional real-engine ACID checks run when `TEST_DATABASE_URL` points to an
-existing PostgreSQL database ending in `_test` and/or `TEST_MONGODB_URI` points
-to your test MongoDB server. Rerun the same unittest command. PostgreSQL checks
-use a temporary, uniquely named schema; MongoDB checks use a unique collection
-in `disease_wiki_test`. Only those test objects are removed afterwards. Without
-these variables the live checks are skipped. The same variables enable
-`tests/test_database_rules.py`, which checks the CHECK constraints,
-case-insensitive unique names, the `disease_summary` view, `setup_db.py` and the
-MongoDB validator on the real servers.
+| File | What it covers | Tests |
+| --- | --- | --- |
+| `test_postgres_crud.py` | PostgreSQL CRUD: importing a disease, searching and filtering the catalogue (including the `EXISTS` mortality filter), editing a disease and its links, and deleting a disease or one of its WHO indicators | 11 |
+| `test_mongo_etl.py` | MongoDB and the WHO ETL: the website's WHO import into both databases, repeated imports and WHO revisions, validation before any write, live rows replacing the legacy snapshot, and repeated measurement keys flagged as ambiguous | 7 |
+| `test_consistency.py` | ACID and consistency between the two databases: PostgreSQL rollback and row locks, journalled MongoDB writes, and recovery when one database fails part-way through | 7 |
+| `test_database_rules.py` | Integrity constraints and the view: case-insensitive unique names, the CHECK constraints, the `disease_summary` view, `setup_db.py` and the MongoDB validator | 6 |
 
-To watch the ACID checks step by step, run:
+The two Docker test files are skipped unless enabled, so a passing run ends with
+`OK (skipped=4)`; see [Docker tests](#docker-tests).
+
+To watch the consistency checks step by step, run:
 
 ```bash
-python -u -m unittest discover -s tests -p 'test_acid*.py' -v
+./run_tests.sh -v -p 'test_consistency.py'
 ```
 
-The tests print the action and observed values. `[OFFLINE: simulated failures]`
-uses temporary SQLite data and simulated services; `[REAL PostgreSQL]` and
-`[REAL MongoDB]` identify the optional running-database checks. Verified messages
-are printed after the corresponding assertions pass. The final unittest result
-still determines whether the whole test passed. Reconnect checks do not test
-server crash recovery; the [Docker tests](#docker-tests) do.
+The tests print each action and the values they observed. `[REAL PostgreSQL]`
+and `[REAL MongoDB]` mark steps on the running servers, such as a row lock
+blocking a second connection or a journalled write. `[SIMULATED FAILURE]` marks
+steps where the test injects a fault, such as a MongoDB call that fails or an
+indicator deleted part-way through an import, and then checks the recovery.
+Verified messages are printed after the corresponding assertions pass. The final
+unittest result still determines whether the whole test passed. Reconnect checks
+do not test server crash recovery; the [Docker tests](#docker-tests) do.
 
 ## Edit and delete diseases
 

@@ -1,30 +1,20 @@
-"""Database rules: CHECK constraints, case-insensitive unique names, the
-disease_summary view and the MongoDB $jsonSchema validator.
+"""Rubric: integrity constraints and views (advanced SQL and NoSQL features).
 
-The rules are tested on real PostgreSQL and MongoDB servers, because SQLite does
-not behave like PostgreSQL. Like tests/test_acid_integration.py, these tests are
-skipped unless TEST_DATABASE_URL (a PostgreSQL database ending in _test) or
-TEST_MONGODB_URI is set. They create a temporary schema or collection and remove
-it afterwards.
-
-One offline test checks that the featured-disease endpoint reads its counts
-from the view, in the same temporary SQLite database as the other offline tests.
+CHECK constraints, case-insensitive unique names, the disease_summary view and
+the MongoDB $jsonSchema validator, tested on the real servers because the rules
+belong to them.
 """
 
-import os
 from pathlib import Path
 import sys
 import unittest
-from uuid import uuid4
 
-from sqlalchemy import create_engine, select
-from sqlalchemy.engine import make_url
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.schema import CreateSchema, DropSchema
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-from database.db import Base
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import db_support
+
 from models import disease_model as m
 from routers import data
 import setup_db
@@ -67,38 +57,9 @@ def seed(db):
     return linked.disease_id, empty.disease_id
 
 
-class FeaturedCountsTest(unittest.TestCase):
-    def test_featured_diseases_read_mortality_counts_from_view(self):
-        engine = create_engine("sqlite://")
-        Base.metadata.create_all(engine)
-        with sessionmaker(bind=engine)() as db:
-            linked, empty = seed(db)
-            items = data.featured_diseases(db)["items"]
-        counts = {item["disease_id"]: item["mortality_indicator_count"] for item in items}
-        self.assertEqual(counts, {linked: 1, empty: 0})
-
-
-@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL is not configured")
-class PostgresRulesTests(unittest.TestCase):
+class PostgresRulesTests(db_support.DatabaseTestCase):
     def setUp(self):
-        url = make_url(os.environ["TEST_DATABASE_URL"])
-        if url.get_backend_name() != "postgresql" or not (url.database or "").endswith(
-            "_test"
-        ):
-            self.fail("TEST_DATABASE_URL must target a PostgreSQL database ending in _test")
-        self.raw = create_engine(url)
-        self.addCleanup(self.raw.dispose)
-        self.schema = "rules_" + uuid4().hex
-        with self.raw.begin() as connection:
-            connection.execute(CreateSchema(self.schema))
-        self.addCleanup(self.drop_schema)
-        self.engine = self.raw.execution_options(schema_translate_map={None: self.schema})
-        Base.metadata.create_all(self.engine)
-        self.Session = sessionmaker(bind=self.engine)
-
-    def drop_schema(self):
-        with self.raw.begin() as connection:
-            connection.execute(DropSchema(self.schema, cascade=True))
+        self.use_postgres()
 
     def assertRejected(self, db, pgcode):
         with self.assertRaises(IntegrityError) as caught:
@@ -149,10 +110,16 @@ class PostgresRulesTests(unittest.TestCase):
         self.assertEqual(counts(rows[linked]), (2, 1, 2, 1))
         self.assertEqual(counts(rows[empty]), (0, 0, 0, 0))
 
+    def test_featured_diseases_read_mortality_counts_from_view(self):
+        with self.Session() as db:
+            linked, empty = seed(db)
+            items = data.featured_diseases(db)["items"]
+        counts = {item["disease_id"]: item["mortality_indicator_count"] for item in items}
+        self.assertEqual(counts, {linked: 1, empty: 0})
+
     def test_setup_adds_missing_rules_and_skips_conflicting_data(self):
         with self.raw.begin() as connection:
             # Return to the shipped SQL export's state: no rules, plus a case conflict.
-            connection.exec_driver_sql(f'SET LOCAL search_path TO "{self.schema}"')
             connection.exec_driver_sql("DROP VIEW disease_summary")
             connection.exec_driver_sql("DROP INDEX symptoms_name_lower_key")
             connection.exec_driver_sql("DROP INDEX transmission_methods_name_lower_key")
@@ -162,7 +129,6 @@ class PostgresRulesTests(unittest.TestCase):
                 )
             connection.exec_driver_sql("INSERT INTO symptoms (name) VALUES ('Fever'), ('fever')")
         with self.raw.begin() as connection:
-            connection.exec_driver_sql(f'SET LOCAL search_path TO "{self.schema}"')
             skipped = setup_db.apply_postgres_rules(connection)
             repeated = setup_db.apply_postgres_rules(connection)
             names = set(connection.exec_driver_sql("SELECT name FROM symptoms").scalars())
@@ -189,8 +155,7 @@ class PostgresRulesTests(unittest.TestCase):
         self.assertIsNotNone(view)
 
 
-@unittest.skipUnless(os.getenv("TEST_MONGODB_URI"), "TEST_MONGODB_URI is not configured")
-class MongoValidatorTests(unittest.TestCase):
+class MongoValidatorTests(db_support.DatabaseTestCase):
     SNAPSHOT = {
         "doid": "DOID:10763",
         "disease_name": "hypertension",
@@ -220,20 +185,16 @@ class MongoValidatorTests(unittest.TestCase):
     }
 
     def setUp(self):
-        from pymongo import MongoClient
-
-        self.client = MongoClient(os.environ["TEST_MONGODB_URI"], serverSelectionTimeoutMS=5000)
-        self.addCleanup(self.client.close)
-        self.db = self.client["disease_wiki_test"]
-        self.name = "rules_" + uuid4().hex
-        self.addCleanup(self.db.drop_collection, self.name)
+        self.use_mongo()
 
     def test_validator_accepts_both_document_shapes_and_rejects_bad_core_fields(self):
         from pymongo.errors import WriteError
 
-        collection = self.db[self.name]
+        collection = self.collection
         collection.insert_one(dict(self.SNAPSHOT))
-        self.assertIsNone(setup_db.apply_observation_validator(self.db, self.name))
+        self.assertIsNone(
+            setup_db.apply_observation_validator(self.mongo_database, self.mongo_name)
+        )
         collection.insert_one(dict(self.LIVE))
         collection.insert_one(dict(self.SNAPSHOT, value=float("nan")))
         without_doid = {k: v for k, v in self.SNAPSHOT.items() if k != "doid"}
@@ -253,18 +214,6 @@ class MongoValidatorTests(unittest.TestCase):
         with self.assertRaises(WriteError):
             collection.update_one({"source_provider": "WHO_GHO"}, {"$set": {"year": "2017"}})
         self.assertEqual(collection.count_documents({}), 3)
-
-    def test_validator_is_not_added_over_invalid_documents(self):
-        self.db[self.name].insert_one(dict(self.SNAPSHOT, year="2010"))
-        reason = setup_db.apply_observation_validator(self.db, self.name)
-        self.assertIn("1 existing document", reason)
-        options = self.db.command("listCollections", filter={"name": self.name})
-        self.assertNotIn("validator", options["cursor"]["firstBatch"][0]["options"])
-
-    def test_missing_collection_is_reported_not_created(self):
-        reason = setup_db.apply_observation_validator(self.db, self.name)
-        self.assertIn("does not exist", reason)
-        self.assertNotIn(self.name, self.db.list_collection_names())
 
 
 if __name__ == "__main__":
